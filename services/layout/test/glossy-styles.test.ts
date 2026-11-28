@@ -1,4 +1,4 @@
-import type { LayoutSource } from '@px/contracts';
+import type { Draft, LayoutSource } from '@px/contracts';
 import { describe, expect, it } from 'vitest';
 import { hexToRgb, rgbToHsl, vividColor } from '../src/domain/color';
 import { mm } from '../src/domain/document';
@@ -15,7 +15,7 @@ const photos: PhotoLibrary = {
   get: (ref) => ({ key: `${ref.id}.jpg`, width: 900, height: 1200, ...(ref.id === 'cover0' ? { vivid: DEEP_RED } : {}) }),
 };
 
-function build(source: LayoutSource, draft = f.glossyDraft) {
+function build(source: LayoutSource, draft: Draft = f.glossyDraft) {
   return glossyTemplate.build({ product: f.products.glossy, source, draft, photos }, fonts);
 }
 
@@ -68,6 +68,7 @@ describe('Cover Me styles', () => {
         tagline: 'Женщина, которая доходит до озера',
         horoscope: 'Стрелец, этот год ваш. Только не опаздывайте на плов.',
         rubrics: [{ rubric: 'rules', title: 'Кодекс Айгерим', deck: 'Шесть правил без исключений' }],
+        quiz: [],
       },
     };
     const doc = build(withStyle('vogue'), draft);
