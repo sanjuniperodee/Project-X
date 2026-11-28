@@ -41,6 +41,9 @@ export const browserApi = {
   /** The issue from the current answers (after the deposit, before the submit). Renders, so it may take a few seconds. */
   preview: (editKey: string) => call(`/projects/${key(editKey)}/preview`, ProjectPreview, { method: 'POST' }),
 
+  /** Sends the links to every order of this phone to its WhatsApp (the response never says whether there are any). */
+  requestOrderLinks: (phone: string) => call('/projects/links', z.object({ ok: z.boolean() }), { method: 'POST', body: { phone } }),
+
   /** Takes the questionnaire back once after the submit (until a layout is approved). */
   reopen: (editKey: string) => call(`/projects/${key(editKey)}/reopen`, ProjectView, { method: 'POST' }),
 

@@ -20,6 +20,7 @@ import { browserApi } from '@/shared/api/browser';
 import { ApiError } from '@/shared/api/core';
 import { cn } from '@/shared/lib/cn';
 import { focusAction } from '@/shared/lib/focus';
+import { rememberOrder } from '@/shared/lib/my-orders';
 import { STYLE_ART } from '@/brands/style-art';
 import { Button } from '@/shared/ui/button';
 import { Notice } from '@/shared/ui/notice';
@@ -173,6 +174,25 @@ export function Workspace({
     // Only on mount and on step changes; answers are read as they were when the page opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, editKey, steps]);
+
+  // This order goes into "My orders" on this device, with where the customer stopped.
+  useEffect(() => {
+    const heroName = project.answers.hero?.heroName;
+    rememberOrder({
+      editKey,
+      productId: project.productId,
+      productName: product.name,
+      subject: project.subject,
+      url: `${window.location.origin}${window.location.pathname}`,
+      status: project.status,
+      done: completed.length,
+      total: steps.length,
+      resumeTitle: (steps.find((s) => s.id === resumeStep(steps, project.answers, activeId)) ?? null)?.title ?? null,
+      style: style ?? null,
+      heroName: typeof heroName === 'string' && heroName.trim() ? heroName.trim() : null,
+      visitedAt: new Date().toISOString(),
+    });
+  }, [editKey, project, product.name, completed.length, steps, activeId, style]);
 
   /** Opens the step to continue with and scrolls to it. */
   const continueQuestionnaire = useCallback(() => {

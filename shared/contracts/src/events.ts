@@ -60,6 +60,12 @@ export const EventCatalog = {
     productId: ProductId,
     reason: z.string(),
   }),
+  /** The customer asked for the links to their orders (another phone or browser): sales sends them to WhatsApp. */
+  'projects.links_requested': z.object({
+    /** Digits, country code first ("77011234567"): the orders' phone, the only place the links go. */
+    phone: z.string().regex(/^\d{11}$/),
+    projectIds: z.array(z.string()).min(1),
+  }),
   'projects.status_changed': z.object({
     projectId: z.string(),
     productId: ProductId,

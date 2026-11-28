@@ -10,6 +10,7 @@ import {
   CreateProjectRequest,
   ProjectStatus,
   RequestLayoutChangesRequest,
+  RequestOrderLinks,
   SaveStepRequest,
   z,
 } from '@px/contracts';
@@ -26,6 +27,13 @@ export function registerOwnerRoutes(app: FastifyInstance, projects: ProjectServi
   app.post('/projects', async (request, reply) => {
     const body = parseInput(CreateProjectRequest, request.body);
     return reply.status(201).send(await projects.create(body));
+  });
+
+  // The links go to WhatsApp, never into the response: 202 whatever the number.
+  app.post('/projects/links', async (request, reply) => {
+    const { phone } = parseInput(RequestOrderLinks, request.body);
+    await projects.requestLinks(phone);
+    return reply.status(202).send({ ok: true });
   });
 
   app.get('/projects/:editKey', async (request, reply) => {
