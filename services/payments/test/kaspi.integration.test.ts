@@ -31,7 +31,14 @@ const fakeFetch: typeof fetch = async (input, init) => {
     return Response.json({ StatusCode: 0, Data: { Id: Number(id), Status: 'Wait' } });
   }
   if (url.pathname === '/api/auth/init') return Response.json({ processId: 'proc-1' });
-  if (url.pathname === '/api/auth/send-phone') return Response.json({ ok: true });
+  if (url.pathname === '/api/auth/send-phone') {
+    const { phoneNumber } = JSON.parse(String(init?.body));
+    // What Kaspi answers when kaspi-pos presents an outdated Kaspi Pay version: 200 with an alarm, no SMS.
+    if (phoneNumber === '77019990000') {
+      return Response.json({ type: 'View', isClosed: true, view: { code: 'KPUniversalEnterPhoneNumber', onOpenAlarm: { error: { code: 'OldVersionToUpdate', label: 'Обновите приложение, чтобы войти' } } } });
+    }
+    return Response.json({ ok: true });
+  }
   if (url.pathname === '/api/auth/verify-otp') {
     const { otp } = JSON.parse(String(init?.body));
     return otp === '1234'
@@ -174,4 +181,10 @@ it('connects the studio cashier by SMS and bills with the new session', async ()
   expect(kaspi.headers.at(-1)).toMatchObject({ 'X-Token-SN': 'new-sn', 'X-Vtoken-Secret': 'new-vs', 'X-Profile-Id': '9' });
 
   expect((await inject('/admin/payments/kaspi/disconnect', {})).json()).toMatchObject({ source: 'env' });
+});
+
+it('says so when Kaspi refuses to send the SMS instead of pretending it was sent', async () => {
+  const res = await app.service.app.inject({ method: 'POST', url: '/admin/payments/kaspi/code', payload: { phone: '+7 701 999 00 00' } });
+  expect(res.statusCode).toBe(503);
+  expect(res.json().error.message).toMatch(/устаревшую версию Kaspi Pay/);
 });

@@ -18,12 +18,16 @@ export class KaspiCashier {
     const init = record(await this.client.call('/api/auth/init', 'auth', { method: 'POST', session: false }));
     const processId = String(init?.processId ?? record(init?.data)?.processId ?? '');
     if (!processId) throw new AppError('unavailable', 'kaspi-pos не начал вход (нет processId)');
-    await this.client.call('/api/auth/send-phone', 'auth', { json: { phoneNumber: phone, processId }, session: false });
+    const sent = await this.client.call('/api/auth/send-phone', 'auth', { json: { phoneNumber: phone, processId }, session: false });
+    // Kaspi answers 200 with an alarm instead of sending the SMS (old app version, blocked number…): surface it.
+    assertNoAlarm(sent);
     return { processId };
   }
 
   async verify(processId: string, otp: string): Promise<KaspiSession> {
-    const res = record(await this.client.call('/api/auth/verify-otp', 'auth', { json: { processId, otp }, session: false }));
+    const raw = await this.client.call('/api/auth/verify-otp', 'auth', { json: { processId, otp }, session: false });
+    assertNoAlarm(raw);
+    const res = record(raw);
     const view = record(res?.view);
     if (view?.code === 'KPEnterLoginPassword' || view?.code === 'KPMobileCall') {
       throw AppError.conflict(`Kaspi просит подтвердить вход в приложении Kaspi Pay (${String(view.code)}). Подтвердите и повторите`);
@@ -50,4 +54,21 @@ export class KaspiCashier {
       return error instanceof AppError && /истекла/.test(error.message) ? false : null;
     }
   }
+}
+
+/**
+ * Kaspi reports refusals inside a 200 response: `view.onOpenAlarm.error` ({ code, label }) or a top-level `error`.
+ * OldVersionToUpdate means kaspi-pos presents an outdated Kaspi Pay version (APP_VERSION in its .env, see
+ * deploy/sidecars.sh) — no SMS is sent to any cashier until it is raised.
+ */
+export function assertNoAlarm(body: unknown): void {
+  const root = record(body);
+  const alarm = record(record(record(root?.view)?.onOpenAlarm)?.error) ?? record(root?.error);
+  if (!alarm) return;
+  const code = String(alarm.code ?? '');
+  const label = String(alarm.label ?? alarm.message ?? '').trim();
+  if (code === 'OldVersionToUpdate') {
+    throw new AppError('unavailable', 'Kaspi не пускает устаревшую версию Kaspi Pay: нужно обновить версию в kaspi-pos (APP_VERSION/APP_BUILD). SMS не отправлено.');
+  }
+  if (code || label) throw AppError.conflict(`Kaspi: ${label || code}`);
 }
