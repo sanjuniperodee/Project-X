@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isEditable,
+  issueStyleField,
+  issueStyleOf,
   isStepComplete,
   ownerSteps,
   type PaymentKind,
@@ -17,9 +19,11 @@ import { browserApi } from '@/shared/api/browser';
 import { ApiError } from '@/shared/api/core';
 import { cn } from '@/shared/lib/cn';
 import { focusAction } from '@/shared/lib/focus';
+import { STYLE_ART } from '@/brands/style-art';
 import { Button } from '@/shared/ui/button';
 import { Notice } from '@/shared/ui/notice';
 import { StepForm } from '../questionnaire/step-form';
+import { StylePicker } from '../questionnaire/style-picker';
 import { scopeErrors, type Errors } from '../questionnaire/values';
 import { Contributions } from './contributions';
 import { DraftPreview } from './draft-preview';
@@ -97,6 +101,34 @@ export function Workspace({
   const completed = steps.filter((s) => isStepComplete(s, project.answers[s.id]));
   const incomplete = steps.filter((s) => !completed.includes(s));
 
+  // The style comes first: until it is chosen the questionnaire shows only the style cards.
+  const styleTarget = useMemo(() => issueStyleField(product), [product]);
+  const style = issueStyleOf(product, project.answers);
+  const [changingStyle, setChangingStyle] = useState(false);
+  const [pendingStyle, setPendingStyle] = useState<string | null>(null);
+  const [styleError, setStyleError] = useState<string | null>(null);
+  const needStyle = editable && Boolean(styleTarget) && (!style || changingStyle);
+  const styleMissing = editable && Boolean(styleTarget) && !style;
+  // Before the deposit the page is two choices — pay now or fill in first; the questionnaire opens on the second.
+  const [fillFirst, setFillFirst] = useState(false);
+  const collapsed = project.status === 'draft' && !fillFirst;
+
+  async function pickStyle(value: string) {
+    if (!styleTarget) return;
+    setPendingStyle(value);
+    setStyleError(null);
+    try {
+      const { step, field } = styleTarget;
+      setProject(await browserApi.saveStep(editKey, step.id, { ...project.answers[step.id], [field.id]: value }));
+      setChangingStyle(false);
+      focusAction('questionnaire', { block: 'start', highlight: false });
+    } catch (error) {
+      setStyleError(error instanceof ApiError ? error.message : 'Не получилось сохранить стиль. Попробуйте ещё раз.');
+    } finally {
+      setPendingStyle(null);
+    }
+  }
+
   /** Moves to a step and brings the questionnaire's top into view (no jump when it is already in the upper part). */
   const goToStep = useCallback((id: string) => {
     setActiveId(id);
@@ -129,6 +161,7 @@ export function Workspace({
 
   /** Opens the step to continue with and scrolls to it. */
   const continueQuestionnaire = useCallback(() => {
+    setFillFirst(true);
     setActiveId((current) => resumeStep(steps, project.answers, current));
     focusAction('questionnaire', { block: 'start', highlight: false });
   }, [steps, project.answers]);
@@ -266,7 +299,8 @@ export function Workspace({
         project={project}
         done={completed.length}
         total={steps.length}
-        resumeTitle={(steps.find((s) => s.id === resumeStep(steps, project.answers, activeId)) ?? active).title}
+        resumeTitle={styleMissing ? 'Стиль номера' : (steps.find((s) => s.id === resumeStep(steps, project.answers, activeId)) ?? active).title}
+        styleMissing={styleMissing}
         confirming={confirming && attempts < POLL_ATTEMPTS}
         justPaid={justPaid || confirmedStatus === project.status}
         voiceHref={voiceHref}
@@ -304,13 +338,52 @@ export function Workspace({
       {/* Before the first layout the draft shows what the texts will be; after it, the layout says it all. */}
       {project.draft && !project.layout && <DraftPreview draft={project.draft} cardsTitle={copy.draftCardsTitle} />}
 
+      {!collapsed && (
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         <section id="questionnaire" aria-labelledby="questionnaire-title" className="min-w-0 scroll-mt-6">
           <h2 id="questionnaire-title" className="sr-only">
             Анкета
           </h2>
-          {editable ? (
+          {needStyle && styleTarget ? (
+            <div>
+              <p className="text-sm text-muted">{style ? 'Сменить стиль' : `Сначала — ${styleTarget.field.label.toLowerCase()}`}</p>
+              <h3 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">Выберите {styleTarget.field.label.toLowerCase()}</h3>
+              <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">
+                От него зависят шрифты, цвета и обложка. С него начинается номер — дальше вопросы.
+              </p>
+              <div className="mt-6">
+                <StylePicker
+                  options={styleTarget.field.options}
+                  value={style}
+                  pending={pendingStyle}
+                  onPick={(value) => void pickStyle(value)}
+                  Art={STYLE_ART[product.id]}
+                  heroName={typeof project.answers.hero?.heroName === 'string' ? project.answers.hero.heroName : project.subject}
+                  label={styleTarget.field.label}
+                />
+              </div>
+              {styleError && (
+                <div className="mt-4">
+                  <Notice tone="danger">{styleError}</Notice>
+                </div>
+              )}
+              {style && (
+                <Button variant="ghost" className="mt-4" onClick={() => setChangingStyle(false)}>
+                  Оставить как было
+                </Button>
+              )}
+            </div>
+          ) : editable ? (
             <>
+          {styleTarget && style && (
+            <p className="mb-3 flex flex-wrap items-center gap-x-2 text-[15px]">
+              <span className="text-muted">{styleTarget.field.label}:</span>
+              <span className="font-semibold">{styleTarget.field.options.find((o) => o.value === style)?.label}</span>
+              <button type="button" className="underline underline-offset-4" onClick={() => setChangingStyle(true)}>
+                изменить
+              </button>
+            </p>
+          )}
           {/* Sticky on the way down a long step: where am I, what is done, jump anywhere. */}
           <nav
             ref={stepBar}
@@ -364,7 +437,7 @@ export function Workspace({
             {active.description && <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">{active.description}</p>}
             <div className="mt-8">
               <StepForm
-                key={active.id}
+                key={`${active.id}:${style ?? ''}`}
                 step={active}
                 saved={project.answers[active.id]}
                 readOnly={!editable}
@@ -399,7 +472,7 @@ export function Workspace({
               <Button
                 size="lg"
                 className="w-full justify-between! gap-6 whitespace-normal! sm:w-auto"
-                onClick={() => focusAction(project.status === 'draft' ? 'payment' : 'issue-preview', { block: 'start' })}
+                onClick={() => focusAction(project.status === 'draft' ? 'pay-deposit-top' : 'issue-preview', { block: 'center' })}
               >
                 {project.status === 'draft' ? 'Готово — к предоплате' : 'Проверить превью и отправить'}
                 <span aria-hidden className="text-2xl leading-none">
@@ -440,21 +513,19 @@ export function Workspace({
           )}
 
           {/* Fill in → look through the issue built from the answers → send. Before the deposit: how to unlock it. */}
-          {editable && !project.layout?.status?.match(/pending|approved/) && (
+          {editable && !needStyle && !project.layout?.status?.match(/pending|approved/) && (
             <div id="issue-preview" className="mt-12 scroll-mt-16">
               <IssuePreview editKey={editKey} project={project} />
             </div>
           )}
 
-          {editable && (
+          {editable && !needStyle && project.status !== 'draft' && (
             <div id="submit-card" className="mt-8 scroll-mt-16 rounded-card border-2 border-ink p-6">
               <h3 className="font-display text-2xl font-semibold">
                 {completed.length === steps.length ? 'Всё готово к отправке' : `Заполнено ${completed.length} из ${steps.length}`}
               </h3>
               <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">
-                {project.status === 'draft'
-                  ? 'Отправить материалы можно после предоплаты — а сразу после неё здесь появится превью.'
-                  : `Сначала пролистайте превью выше и поправьте ответы, если нужно. ${copy.submitHint}`}
+                {`Сначала пролистайте превью выше и поправьте ответы, если нужно. ${copy.submitHint}`}
               </p>
               {incomplete.length > 0 && project.status === 'deposit_paid' && (
                 <div className="mt-4">
@@ -509,7 +580,8 @@ export function Workspace({
         </section>
 
         <aside className="flex flex-col gap-5 lg:sticky lg:top-6">
-          <PaymentPanel editKey={editKey} project={project} confirming={confirming && attempts < POLL_ATTEMPTS} />
+          {/* Before the deposit the pay button lives in the card on top: no payment form under the questions. */}
+          {project.status !== 'draft' && <PaymentPanel editKey={editKey} project={project} confirming={confirming && attempts < POLL_ATTEMPTS} />}
           {product.collaboration.enabled && (
             <InvitePanel
               title={product.collaboration.inviteTitle}
@@ -524,7 +596,9 @@ export function Workspace({
         </aside>
       </div>
 
-      <Contributions product={product} items={project.contributions} noun={product.collaboration.contributorNoun} />
+      )}
+
+      {!collapsed && <Contributions product={product} items={project.contributions} noun={product.collaboration.contributorNoun} />}
     </div>
   );
 }

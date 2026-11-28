@@ -104,8 +104,10 @@ export const glossy: ProductInput = {
         {
           id: 'tone',
           type: 'choice',
+          // Picked first, on its own screen before the questionnaire (and before the voice interview).
+          role: 'issueStyle',
           label: 'Стиль номера',
-          hint: 'От него зависит оформление: шрифты, цвета и обложка. Тон текстов выберете на следующем шаге.',
+          hint: 'От него зависит оформление: шрифты, цвета и обложка. Тон текстов выберете на шаге «Подача номера».',
           required: true,
           options: [
             { value: 'vogue', label: 'Глянец', description: 'Чёрно-белая классика, крупные портреты, цвет номера — из фото обложки' },

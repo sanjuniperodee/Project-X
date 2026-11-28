@@ -17,6 +17,7 @@ export function NextAction({
   done,
   total,
   resumeTitle,
+  styleMissing = false,
   confirming,
   justPaid,
   voiceHref,
@@ -30,6 +31,8 @@ export function NextAction({
   total: number;
   /** The section the customer continues with. */
   resumeTitle: string;
+  /** The style is not chosen yet: it is the first thing to do in the questionnaire. */
+  styleMissing?: boolean;
   confirming: boolean;
   justPaid: boolean;
   voiceHref: string;
@@ -52,21 +55,32 @@ export function NextAction({
     text = 'Обычно несколько секунд — страница обновится сама.';
   } else if (status === 'draft') {
     title = `Предоплата ${formatTenge(quote.deposit)}`;
-    text = 'После неё откроются превью и отправка анкеты. Отвечать на вопросы можно уже сейчас — всё сохранится.';
+    text = 'Оплатите сейчас — или сначала заполните анкету: ответы сохранятся, а оплатить можно в конце.';
     action = (
       <Button id="pay-deposit-top" size="lg" className="w-full sm:w-auto" loading={pending === 'deposit'} onClick={() => void pay('deposit')}>
         Оплатить предоплату {formatTenge(quote.deposit)}
       </Button>
     );
     secondary = (
-      <Button variant="ghost" className="w-full sm:w-auto" onClick={onContinue}>
-        {done > 0 ? `Продолжить анкету: «${resumeTitle}»` : 'Сначала заполнить анкету'}
+      <Button variant="secondary" size="lg" className="w-full whitespace-normal! sm:w-auto" onClick={onContinue}>
+        {done > 0 && !styleMissing ? `Продолжить анкету: «${resumeTitle}»` : 'Сначала заполнить анкету'}
       </Button>
     );
   } else if (status === 'deposit_paid') {
     if (justPaid) eyebrow = 'Предоплата получена ✓';
     progress = total ? done / total : 0;
-    if (done < total) {
+    if (styleMissing) {
+      title = 'Сначала — стиль номера';
+      text = 'От него зависят шрифты, цвета и обложка. Выберите один из четырёх — потом вопросы.';
+      action = (
+        <Button size="lg" className="w-full justify-between! gap-4 sm:w-auto" onClick={onContinue}>
+          Выбрать стиль
+          <span aria-hidden className="text-2xl leading-none">
+            →
+          </span>
+        </Button>
+      );
+    } else if (done < total) {
       title = `Анкета: заполнено ${done} из ${total}`;
       text = done > 0 ? `Продолжайте с раздела «${resumeTitle}» — ответы сохраняются сами.` : 'Ответы сохраняются сами — можно делать перерывы.';
       action = (

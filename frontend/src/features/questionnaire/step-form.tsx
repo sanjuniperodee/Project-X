@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { validateStep, type StepAnswers, type WizardStep } from '@px/contracts';
+import { isIssueStyle, validateStep, type StepAnswers, type WizardStep } from '@px/contracts';
 import { ApiError } from '@/shared/api/core';
 import { Button } from '@/shared/ui/button';
 import { FieldInput, fieldErrors } from './field-input';
@@ -113,7 +113,8 @@ export function StepForm({
       className="flex flex-col gap-8"
     >
       <fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-8 disabled:opacity-80">
-        {step.fields.map((field) => (
+        {/* The style is picked on its own screen before the questions (its value still saves with the step). */}
+        {step.fields.filter((field) => !isIssueStyle(field)).map((field) => (
           <FieldInput
             key={field.id}
             field={field}
