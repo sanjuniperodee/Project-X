@@ -1,5 +1,6 @@
 import { A4, BLEED, mm, type Box, type PhotoRef } from '../domain/document';
 import type { Flowable } from '../domain/text';
+import { motif, scriptWord, sprinkle, tape, tilt } from './glossy-decor';
 import { CONTENT, folio, GUTTER, kicker, MARGIN, TOP, BOTTOM, type Issue, type Styles } from './glossy-kit';
 import { paragraphs, photoGrid, type Composer } from './template';
 
@@ -192,9 +193,26 @@ export function posterPage(c: Composer, s: Styles, issue: Issue, poster: Poster,
   folio(c, s, page, undefined, undefined, dark ? t.darkRule : ink);
 }
 
+/**
+ * A full-page quote. Quote pages of one issue take turns between four looks, so a run of them
+ * never repeats: the style's own page (light or dark, as the caller alternates them), a
+ * handwritten note taped to tinted paper, and a page in the issue's colour.
+ */
 export function quotePage(c: Composer, s: Styles, quote: { text: string; author: string }, dark: boolean) {
   const t = s.t;
-  if (t.quotes === 'editorial') return editorialQuotePage(c, s, quote, dark);
+  const turn = c.pages.filter((p) => p.kind === 'quote').length % 4;
+  if (turn === 1) return noteQuotePage(c, s, quote);
+  if (turn === 3) {
+    const colours = t.quotes === 'editorial'
+      ? { bg: t.accent, ink: t.onAccent, rule: t.onAccent, by: t.onAccent, sticker: t.onAccent }
+      : { bg: t.soft, ink: t.ink, rule: t.accent, by: t.muted, sticker: t.accent };
+    return centredQuotePage(c, s, quote, colours);
+  }
+  if (t.quotes === 'editorial') {
+    return centredQuotePage(c, s, quote, dark
+      ? { bg: t.dark, ink: t.onDark, rule: t.onDark, by: t.darkAccent, sticker: t.accent, folio: t.darkRule }
+      : { bg: t.paper, ink: t.ink, rule: t.accent, by: t.muted, sticker: t.accent });
+  }
   const bg = dark ? t.dark : t.accent;
   const text = dark ? t.onDark : t.onAccent;
   const mark = dark ? t.darkAccent : t.onAccent;
@@ -202,6 +220,11 @@ export function quotePage(c: Composer, s: Styles, quote: { text: string; author:
   c.fit(page, '«', { font: t.fonts.display, size: 200, leading: 1, color: mark }, { x: MARGIN - mm(2), y: mm(36), w: mm(60), h: mm(60) }, { minSize: 100, maxLines: 1 });
   const used = c.fit(page, quote.text, { font: t.fonts.displayItalic, size: 44, leading: 1.12, color: text, uppercase: t.headlineUppercase }, { x: MARGIN, y: mm(96), w: CONTENT.w, h: mm(130) }, { minSize: 18, maxLines: 8 });
   c.fit(page, `— ${quote.author}`, { ...s.kicker, color: dark ? t.darkAccent : text, size: 9 }, { x: MARGIN, y: mm(104) + used, w: CONTENT.w, h: mm(6) }, { minSize: 6, maxLines: 1 });
+  sprinkle(page, s, `${quote.author}:${quote.text.length}`, [
+    { x: A4.w - MARGIN - mm(22), y: A4.h - BOTTOM - mm(30) },
+    { x: A4.w - MARGIN - mm(48), y: A4.h - BOTTOM - mm(14) },
+    { x: A4.w - MARGIN - mm(14), y: mm(52) },
+  ], mm(24), [mark, text]);
   folio(c, s, page, undefined, undefined, dark ? t.darkRule : t.onAccent);
 }
 
@@ -223,17 +246,57 @@ export function spreadPages(c: Composer, s: Styles, photo: PhotoRef) {
   c.image(right, photo, { x: -BLEED, y: -BLEED, w: A4.w + 2 * BLEED, h: H }, { crop: { ...crop, x: crop.x - A4.w } });
 }
 
-/** A quote as a fashion-magazine page: centred Didone on paper (or ink), a hairline, the byline. */
-function editorialQuotePage(c: Composer, s: Styles, quote: { text: string; author: string }, dark: boolean) {
+interface QuoteColours {
+  bg: string;
+  ink: string;
+  rule: string;
+  by: string;
+  sticker: string;
+  folio?: string;
+}
+
+/** A quote as a fashion-magazine page: centred display type, a hairline, the byline, the style's sticker. */
+function centredQuotePage(c: Composer, s: Styles, quote: { text: string; author: string }, k: QuoteColours) {
   const t = s.t;
-  const ink = dark ? t.onDark : t.ink;
-  const page = c.addPage('quote', A4, dark ? t.dark : t.paper);
+  const page = c.addPage('quote', A4, k.bg);
   const w = CONTENT.w - mm(24);
   const x = MARGIN + mm(12);
-  c.fit(page, 'Цитата номера', { ...s.kicker, color: ink, align: 'center' }, { x, y: mm(70), w, h: mm(5) }, { minSize: 6, maxLines: 1 });
-  c.line(page, { x: A4.w / 2 - mm(10), y: mm(80) }, { x: A4.w / 2 + mm(10), y: mm(80) }, dark ? t.onDark : t.accent, 0.8);
+  c.fit(page, 'Цитата номера', { ...s.kicker, color: k.ink, align: 'center' }, { x, y: mm(70), w, h: mm(5) }, { minSize: 6, maxLines: 1 });
+  c.line(page, { x: A4.w / 2 - mm(10), y: mm(80) }, { x: A4.w / 2 + mm(10), y: mm(80) }, k.rule, 0.8);
   const box = { x, y: mm(92), w, h: mm(120) };
-  const used = c.fit(page, `«${quote.text.replace(/^[«"]|[»"]$/g, '')}»`, { font: t.fonts.display, size: 40, leading: 1.14, color: ink, align: 'center' }, box, { minSize: 18, maxLines: 7 });
-  c.fit(page, quote.author, { ...s.kicker, color: dark ? t.darkAccent : t.muted, align: 'center', size: 8 }, { x, y: box.y + used + mm(12), w, h: mm(5) }, { minSize: 6, maxLines: 1 });
-  folio(c, s, page, undefined, undefined, dark ? t.darkRule : t.muted);
+  const used = c.fit(page, `«${quote.text.replace(/^[«"]|[»"]$/g, '')}»`, { font: t.fonts.display, size: 40, leading: 1.14, color: k.ink, align: 'center', uppercase: t.headlineUppercase }, box, { minSize: 18, maxLines: 7 });
+  c.fit(page, quote.author, { ...s.kicker, color: k.by, align: 'center', size: 8 }, { x, y: box.y + used + mm(12), w, h: mm(5) }, { minSize: 6, maxLines: 1 });
+  motif(page, s, A4.w / 2, box.y + used + mm(32), mm(20), { angle: -12, color: k.sticker });
+  folio(c, s, page, undefined, undefined, k.folio ?? k.by);
+}
+
+/** The quote as a note by hand, taped to tinted paper at an angle, with a script word and stickers around it. */
+function noteQuotePage(c: Composer, s: Styles, quote: { text: string; author: string }) {
+  const t = s.t;
+  const page = c.addPage('quote', A4, t.soft);
+  const seed = `${quote.author}:${quote.text.length}`;
+  const w = mm(150);
+  const h = mm(160);
+  const cx = A4.w / 2;
+  const cy = A4.h / 2 + mm(8);
+  const x = cx - w / 2;
+  const y = cy - h / 2;
+  const ink = '#2b2622';
+  tilt(page, -2.5, { x: cx, y: cy }, (layer) => {
+    layer.elements.push({ type: 'rect', box: { x: x + mm(1.4), y: y + mm(2), w, h }, fill: '#000000', opacity: 0.15 });
+    layer.elements.push({ type: 'rect', box: { x, y, w, h }, fill: t.decor.print, stroke: { color: '#d8d2ca', width: 0.3 } });
+    // A margin line, like a page from a notebook.
+    c.line(layer, { x: x + mm(16), y: y + mm(8) }, { x: x + mm(16), y: y + h - mm(8) }, t.accent, 0.4);
+    const used = c.fit(layer, quote.text.replace(/^[«"]|[»"]$/g, ''), { font: t.fonts.hand, size: 36, leading: 1.12, color: ink }, { x: x + mm(22), y: y + mm(20), w: w - mm(34), h: h - mm(52) }, { minSize: 16, maxLines: 9 });
+    c.fit(layer, `— ${quote.author}`, { font: t.fonts.hand, size: 20, leading: 1, color: t.accent === t.decor.print ? ink : t.accent, align: 'right' }, { x: x + mm(22), y: y + mm(26) + used, w: w - mm(34), h: mm(10) }, { minSize: 11, maxLines: 1 });
+    tape(layer, s, cx - mm(30), y + mm(1), mm(34), -8);
+    tape(layer, s, cx + mm(36), y + mm(0.5), mm(30), 6);
+  });
+  scriptWord(c, s, page, 'от души', { x: MARGIN, y: TOP + mm(4), w: mm(100), h: mm(26) }, { angle: -6 });
+  sprinkle(page, s, seed, [
+    { x: A4.w - MARGIN - mm(16), y: TOP + mm(22) },
+    { x: MARGIN + mm(14), y: A4.h - BOTTOM - mm(20) },
+    { x: A4.w - MARGIN - mm(20), y: A4.h - BOTTOM - mm(12) },
+  ], mm(22));
+  folio(c, s, page, undefined, undefined, t.muted);
 }

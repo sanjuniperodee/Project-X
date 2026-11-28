@@ -44,7 +44,15 @@ export interface GlossyTheme {
     numeral: FontKey;
     /** Running text: sans in most styles, a book serif in «Глянец». */
     body: FontKey;
+    /** Scrapbook lettering: a script word laid over headlines, a marker hand for captions on prints. */
+    script: FontKey;
+    hand: FontKey;
   };
+  /**
+   * Scrapbook details that make the issue feel handmade: the sticker motif (a kiss, stars,
+   * hearts, sparkles), the colour of the washi tape and of the paper of pasted-in prints.
+   */
+  decor: { motif: 'kiss' | 'star' | 'heart' | 'sparkle'; tape: string; print: string };
   masthead: string;
   mastheadTracking: number;
   headlineUppercase: boolean;
@@ -98,6 +106,8 @@ const VOGUE: GlossyTheme = {
     sansBold: 'inter-600',
     numeral: 'bodoni-500',
     body: 'literata-400',
+    script: 'greatvibes-400',
+    hand: 'caveat-600',
   },
   masthead: 'COVER ME',
   mastheadTracking: 0,
@@ -109,6 +119,7 @@ const VOGUE: GlossyTheme = {
   dropCap: true,
   portraitShape: 'rect',
   cover: 'classic',
+  decor: { motif: 'kiss', tape: '#e3d6c1', print: '#ffffff' },
 };
 
 const TABLOID: GlossyTheme = {
@@ -140,6 +151,8 @@ const TABLOID: GlossyTheme = {
     sansBold: 'inter-700',
     numeral: 'dela-400',
     body: 'inter-400',
+    script: 'caveat-700',
+    hand: 'caveat-700',
   },
   masthead: 'COVER ME',
   mastheadTracking: 0,
@@ -151,6 +164,7 @@ const TABLOID: GlossyTheme = {
   dropCap: false,
   portraitShape: 'rect',
   cover: 'tabloid',
+  decor: { motif: 'star', tape: '#111111', print: '#ffffff' },
 };
 
 const TENDER: GlossyTheme = {
@@ -182,6 +196,8 @@ const TENDER: GlossyTheme = {
     sansBold: 'inter-600',
     numeral: 'cormorant-300-italic',
     body: 'inter-400',
+    script: 'greatvibes-400',
+    hand: 'caveat-600',
   },
   masthead: 'cover me',
   mastheadTracking: 0,
@@ -193,6 +209,7 @@ const TENDER: GlossyTheme = {
   dropCap: true,
   portraitShape: 'circle',
   cover: 'airy',
+  decor: { motif: 'heart', tape: '#e6c3bd', print: '#ffffff' },
 };
 
 const NOIR: GlossyTheme = {
@@ -224,6 +241,8 @@ const NOIR: GlossyTheme = {
     sansBold: 'inter-600',
     numeral: 'playfair-italic',
     body: 'inter-400',
+    script: 'greatvibes-400',
+    hand: 'caveat-600',
   },
   masthead: 'COVER ME',
   mastheadTracking: 9,
@@ -235,6 +254,7 @@ const NOIR: GlossyTheme = {
   dropCap: true,
   portraitShape: 'rect',
   cover: 'noir',
+  decor: { motif: 'sparkle', tape: '#c9a24a', print: '#f1ece2' },
 };
 
 const THEMES: Record<GlossyStyle, GlossyTheme> = { vogue: VOGUE, tabloid: TABLOID, tender: TENDER, noir: NOIR };
@@ -258,5 +278,12 @@ export function themeFor(style: string, coverVivid?: string): GlossyTheme {
   }
   // Tender: the same hue, powdered.
   const accent = hslToHex({ h: hsl.h, s: 0.35, l: 0.55 });
-  return { ...base, accent, darkAccent: accent, soft: hslToHex({ h: hsl.h, s: 0.35, l: 0.93 }), dark: hslToHex({ h: hsl.h, s: 0.3, l: 0.9 }) };
+  return {
+    ...base,
+    accent,
+    darkAccent: accent,
+    soft: hslToHex({ h: hsl.h, s: 0.35, l: 0.93 }),
+    dark: hslToHex({ h: hsl.h, s: 0.3, l: 0.9 }),
+    decor: { ...base.decor, tape: hslToHex({ h: hsl.h, s: 0.4, l: 0.82 }) },
+  };
 }

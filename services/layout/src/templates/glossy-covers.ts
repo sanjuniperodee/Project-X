@@ -1,6 +1,7 @@
 import { COVER_ME_HEADS, cutoutBand, placeCoverPortrait, type CoverMeStyle, type CoverPortrait } from '@px/portrait';
 import { A4, BLEED, mm, type PhotoRef } from '../domain/document';
 import { barcode, CONTENT, FULL_BLEED, MARGIN, shade, sideShade, type Issue, type Styles } from './glossy-kit';
+import { motif } from './glossy-decor';
 import type { Composer } from './template';
 
 /**
@@ -84,10 +85,24 @@ function classicCover(c: Composer, s: Styles, issue: Issue, photo: PhotoRef | un
     y += used + textUsed + mm(8.5);
   });
 
+  ageBlock(c, s, page, issue, A4.w - MARGIN, A4.h - mm(104), t.onPhoto);
   // The cover star's name in Didone capitals, the motto in spaced sans under it.
   c.fit(page, issue.hero.toLocaleUpperCase('ru-RU'), { font: t.fonts.display, size: 96, leading: 0.95, color: t.onPhoto, tracking: 1.5 }, { x: MARGIN, y: A4.h - mm(70), w: CONTENT.w - mm(36), h: mm(44) }, { minSize: 34, maxLines: 2, verticalAlign: 'bottom' });
   c.fit(page, tagline, { font: t.fonts.sansSemi, size: 7.5, leading: 1.3, color: t.onPhoto, tracking: 2, uppercase: true }, { x: MARGIN, y: A4.h - mm(21), w: mm(140), h: mm(5) }, { minSize: 5, maxLines: 1 });
   barcode(c, s, page, { x: A4.w - MARGIN - mm(28), y: A4.h - mm(34), w: mm(28), h: mm(18) }, issue.hero, t.onPhoto);
+}
+
+/**
+ * «30 · BIRTHDAY EDITION» on the cover of a birthday or jubilee issue: the number the party is
+ * about, set large, right-aligned at `right`.
+ */
+function ageBlock(c: Composer, s: Styles, page: ReturnType<Composer['addPage']>, issue: Issue, right: number, y: number, color: string) {
+  if (!issue.age) return;
+  const t = s.t;
+  const w = mm(52);
+  const used = c.fit(page, String(issue.age), { font: t.fonts.numeral, size: 66, leading: 0.95, color, align: 'right' }, { x: right - w, y, w, h: mm(26) }, { minSize: 40, maxLines: 1 });
+  c.fit(page, 'Birthday', { font: t.fonts.sansSemi, size: 8, leading: 1.2, color, align: 'right', tracking: 3, uppercase: true }, { x: right - w, y: y + used + mm(1), w, h: mm(4) }, { minSize: 6, maxLines: 1 });
+  c.fit(page, 'edition', { font: t.fonts.sansSemi, size: 8, leading: 1.2, color, align: 'right', tracking: 3, uppercase: true }, { x: right - w, y: y + used + mm(5.2), w, h: mm(4) }, { minSize: 6, maxLines: 1 });
 }
 
 function tabloidCover(c: Composer, s: Styles, issue: Issue, photo: PhotoRef | undefined, lines: CoverLine[], tagline: string) {
@@ -212,6 +227,7 @@ function noirCover(c: Composer, s: Styles, issue: Issue, photo: PhotoRef | undef
     y += used + mm(19);
   }
 
+  ageBlock(c, s, page, issue, A4.w - mm(16), A4.h - mm(112), t.accent);
   c.fit(page, issue.hero, { font: t.fonts.displayItalic, size: 120, leading: 0.9, color: t.accent }, { x: mm(16), y: A4.h - mm(84), w: A4.w - mm(32), h: mm(50) }, { minSize: 40, maxLines: 2, verticalAlign: 'bottom' });
   c.fit(page, tagline.toLocaleUpperCase('ru-RU'), { font: t.fonts.sansSemi, size: 7.5, leading: 1.2, color: t.onPhoto, tracking: 2.6 }, { x: mm(16), y: A4.h - mm(27), w: mm(140), h: mm(5) }, { minSize: 5, maxLines: 1 });
   barcode(c, s, page, { x: A4.w - mm(16) - mm(24), y: A4.h - mm(36), w: mm(24), h: mm(15) }, issue.hero, t.onPhoto);
@@ -266,6 +282,7 @@ function editorialBack(c: Composer, s: Styles, issue: Issue, phrase: string, clo
   c.line(page, { x: A4.w / 2 - mm(10), y: mm(88) }, { x: A4.w / 2 + mm(10), y: mm(88) }, t.accent, 0.8);
   const used = c.fit(page, text, { font: t.fonts.display, size: 52, leading: 1.08, color: t.ink, align: 'center' }, { x, y: mm(98), w, h: mm(90) }, { minSize: 22, maxLines: 5 });
   if (phrase) c.fit(page, issue.hero, { ...s.kicker, color: t.muted, align: 'center', size: 8 }, { x, y: mm(110) + used, w, h: mm(5) }, { minSize: 6, maxLines: 1 });
+  motif(page, s, A4.w / 2, mm(128) + used, mm(18), { angle: -10 });
   c.fit(page, t.masthead, { font: t.fonts.masthead, size: 26, leading: 1, color: t.ink, tracking: 3 }, { x: MARGIN, y: A4.h - mm(38), w: mm(100), h: mm(11) }, { minSize: 14, maxLines: 1 });
   c.fit(page, 'Сделано с любовью · coverme.kz', { ...s.folio }, { x: MARGIN, y: A4.h - mm(25), w: mm(100), h: mm(4) }, { minSize: 5, maxLines: 1 });
   if (!issueUrl) {

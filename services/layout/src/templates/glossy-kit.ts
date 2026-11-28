@@ -22,6 +22,9 @@ export interface Issue {
   month: string;
   templateDraft: boolean;
   art: DraftArt | undefined;
+  /** The age the hero turns at the event, for birthday and jubilee issues. */
+  age?: number;
+  birthYear?: string;
 }
 
 export type Styles = ReturnType<typeof styles>;

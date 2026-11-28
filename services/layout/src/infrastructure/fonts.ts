@@ -22,6 +22,11 @@ export const FONT_FILES: Record<FontKey, { package: string; file: string; fallba
   'bodoni-700': { package: 'bodoni-moda', file: '700Bold/BodoniModa_700Bold.ttf', fallback: 'prata-400' },
   'bodoni-italic': { package: 'bodoni-moda', file: '400Regular_Italic/BodoniModa_400Regular_Italic.ttf', fallback: 'playfair-italic' },
   'prata-400': { package: 'prata', file: '400Regular/Prata_400Regular.ttf', fallback: 'playfair-400' },
+  // Scrapbook lettering: a calligraphic script for words laid over headlines, a marker hand for captions.
+  // Great Vibes has no Kazakh letters: Caveat fills them in.
+  'greatvibes-400': { package: 'great-vibes', file: '400Regular/GreatVibes_400Regular.ttf', fallback: 'caveat-600' },
+  'caveat-600': { package: 'caveat', file: '600SemiBold/Caveat_600SemiBold.ttf' },
+  'caveat-700': { package: 'caveat', file: '700Bold/Caveat_700Bold.ttf' },
   'inter-400': { package: 'inter-tight', file: '400Regular/InterTight_400Regular.ttf' },
   'inter-600': { package: 'inter-tight', file: '600SemiBold/InterTight_600SemiBold.ttf' },
   'inter-700': { package: 'inter-tight', file: '700Bold/InterTight_700Bold.ttf' },

@@ -16,6 +16,8 @@
   },
   "dependencies": {
     "@expo-google-fonts/bodoni-moda": "^0.4.2",
+    "@expo-google-fonts/caveat": "^0.4.2",
+    "@expo-google-fonts/great-vibes": "^0.4.1",
     "@expo-google-fonts/prata": "^0.4.1",
     "@px/contracts": "file:../../shared/contracts",
     "@px/portrait": "file:../../shared/portrait",

@@ -133,6 +133,7 @@ export interface EllipseElement {
   ry: number;
   fill?: string;
   stroke?: { color: string; width: number };
+  opacity?: number;
 }
 
 /** SVG path data in page coordinates (ornaments, arrows). */
@@ -141,9 +142,21 @@ export interface PathElement {
   d: string;
   fill?: string;
   stroke?: { color: string; width: number };
+  opacity?: number;
 }
 
-export type Element = TextElement | ImageElement | RectElement | LineElement | EllipseElement | PathElement;
+/**
+ * Elements turned together around a point (a tilted print, a strip of tape, vertical type).
+ * `rotate` is in degrees, clockwise on the page.
+ */
+export interface GroupElement {
+  type: 'group';
+  rotate: number;
+  origin: { x: number; y: number };
+  elements: Element[];
+}
+
+export type Element = TextElement | ImageElement | RectElement | LineElement | EllipseElement | PathElement | GroupElement;
 
 export interface Page {
   /** Shown in the page list: cover, article, friends, photos, tree, chapter, cards, board… */

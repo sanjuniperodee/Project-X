@@ -61,14 +61,19 @@ export function renderSvg(page: Page, fonts: FontLibrary, options: SvgRenderOpti
           `<line x1="${n(element.from.x)}" y1="${n(element.from.y)}" x2="${n(element.to.x)}" y2="${n(element.to.y)}" stroke="${esc(element.color)}" stroke-width="${n(element.width)}"${element.dash ? ` stroke-dasharray="${element.dash.map(n).join(' ')}"` : ''}/>`,
         );
         return;
+      case 'group':
+        body.push(`<g transform="rotate(${n(element.rotate)} ${n(element.origin.x)} ${n(element.origin.y)})">`);
+        for (const child of element.elements) draw(child);
+        body.push('</g>');
+        return;
       case 'ellipse':
         body.push(
-          `<ellipse cx="${n(element.cx)}" cy="${n(element.cy)}" rx="${n(element.rx)}" ry="${n(element.ry)}" fill="${element.fill ? esc(element.fill) : 'none'}"${element.stroke ? ` stroke="${esc(element.stroke.color)}" stroke-width="${n(element.stroke.width)}"` : ''}/>`,
+          `<ellipse cx="${n(element.cx)}" cy="${n(element.cy)}" rx="${n(element.rx)}" ry="${n(element.ry)}" fill="${element.fill ? esc(element.fill) : 'none'}"${element.stroke ? ` stroke="${esc(element.stroke.color)}" stroke-width="${n(element.stroke.width)}"` : ''}${element.opacity !== undefined ? ` opacity="${n(element.opacity)}"` : ''}/>`,
         );
         return;
       case 'path':
         body.push(
-          `<path d="${esc(element.d)}" fill="${element.fill ? esc(element.fill) : 'none'}"${element.stroke ? ` stroke="${esc(element.stroke.color)}" stroke-width="${n(element.stroke.width)}"` : ''}/>`,
+          `<path d="${esc(element.d)}" fill="${element.fill ? esc(element.fill) : 'none'}"${element.stroke ? ` stroke="${esc(element.stroke.color)}" stroke-width="${n(element.stroke.width)}"` : ''}${element.opacity !== undefined ? ` opacity="${n(element.opacity)}"` : ''}/>`,
         );
         return;
       case 'image': {

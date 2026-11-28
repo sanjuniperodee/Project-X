@@ -53,7 +53,7 @@ export async function renderPdf(document: LayoutDocument, fonts: FontLibrary, fi
       drawElement(pdf, element, useFont, options);
       // pdfkit does not honour backpressure: after every photo, let the file catch up,
       // otherwise the whole PDF (hundreds of MB with phone photos) piles up in memory.
-      if (element.type === 'image') await flush(out);
+      if (hasImage(element)) await flush(out);
     }
     drawCropMarks(pdf, page);
     pdf.restore();
@@ -61,6 +61,10 @@ export async function renderPdf(document: LayoutDocument, fonts: FontLibrary, fi
 
   pdf.end();
   await finished(out);
+}
+
+function hasImage(element: Element): boolean {
+  return element.type === 'image' || (element.type === 'group' && element.elements.some(hasImage));
 }
 
 async function flush(out: NodeJS.WritableStream & { writableNeedDrain: boolean }) {
@@ -98,8 +102,16 @@ function drawElement(pdf: PDFKit.PDFDocument, element: Element, useFont: (key: s
       pdf.restore();
       return;
     }
+    case 'group': {
+      pdf.save();
+      pdf.rotate(element.rotate, { origin: [element.origin.x, element.origin.y] });
+      for (const child of element.elements) drawElement(pdf, child, useFont, options);
+      pdf.restore();
+      return;
+    }
     case 'ellipse': {
       pdf.save();
+      if (element.opacity !== undefined) pdf.opacity(element.opacity);
       pdf.ellipse(element.cx, element.cy, element.rx, element.ry);
       if (element.stroke) pdf.lineWidth(element.stroke.width);
       if (element.fill && element.stroke) pdf.fillAndStroke(element.fill, element.stroke.color);
@@ -110,6 +122,7 @@ function drawElement(pdf: PDFKit.PDFDocument, element: Element, useFont: (key: s
     }
     case 'path': {
       pdf.save();
+      if (element.opacity !== undefined) pdf.opacity(element.opacity);
       pdf.path(element.d);
       if (element.stroke) pdf.lineWidth(element.stroke.width);
       if (element.fill && element.stroke) pdf.fillAndStroke(element.fill, element.stroke.color);

@@ -191,3 +191,40 @@ describe('Cover Me editorial details', () => {
     expect(themeFor('vogue').kickerColor).toBe('ink');
   });
 });
+
+describe('Cover Me scrapbook details', () => {
+  const flat = (doc: ReturnType<typeof build>, kind: string) => {
+    const walk = (elements: ReturnType<typeof build>['pages'][number]['elements']): typeof elements => elements.flatMap((e) => (e.type === 'group' ? [e, ...walk(e.elements)] : [e]));
+    return doc.pages.filter((p) => p.kind === kind).flatMap((p) => walk(p.elements));
+  };
+  const words = (elements: ReturnType<typeof flat>) => elements.flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : [])).join(' ');
+
+  it.each(GLOSSY_STYLES)('pastes the hero in as a tilted print in the editor’s letter (%s)', (style) => {
+    const letter = flat(build(withStyle(style)), 'letter');
+    const tilted = letter.filter((e) => e.type === 'group' && e.rotate !== 0 && e.elements.some((x) => x.type === 'image'));
+    expect(tilted).toHaveLength(1);
+    // The caption by hand and the script signature.
+    expect(letter.some((e) => e.type === 'text' && e.lines[0]!.style.font === themeFor(style).fonts.hand)).toBe(true);
+    expect(words(letter).toLowerCase()).toContain('редакция cover me');
+  });
+
+  it('sets «Тогда» and «Сейчас» as captions of two prints turned towards each other', () => {
+    const page = flat(build(withStyle('vogue')), 'then-now');
+    const prints = page.filter((e) => e.type === 'group' && e.elements.some((x) => x.type === 'image'));
+    expect(prints.map((p) => (p.type === 'group' ? Math.sign(p.rotate) : 0))).toEqual([-1, 1]);
+    expect(words(page)).toContain('Тогда');
+    expect(words(page)).toContain('Сейчас');
+  });
+
+  it('prints the age on the cover of a birthday issue and not otherwise', () => {
+    expect(words(flat(build(withStyle('vogue')), 'cover'))).toContain('30 BIRTHDAY EDITION');
+    const source = withStyle('vogue');
+    const plain = { ...source, answers: { ...source.answers, hero: { ...source.answers.hero, occasion: 'just-because' } } };
+    expect(words(flat(build(plain), 'cover'))).not.toContain('EDITION');
+  });
+
+  it('gives each style its own sticker and is the same on every build', () => {
+    expect(GLOSSY_STYLES.map((style) => themeFor(style).decor.motif)).toEqual(['kiss', 'star', 'heart', 'sparkle']);
+    expect(JSON.stringify(build(withStyle('tender')).pages)).toBe(JSON.stringify(build(withStyle('tender')).pages));
+  });
+});
