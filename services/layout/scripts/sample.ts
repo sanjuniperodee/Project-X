@@ -90,8 +90,10 @@ function landingSource(): LayoutSource {
   const full = f.glossyFullSource();
   const answers = structuredClone(full.answers) as Record<string, Record<string, unknown>>;
   answers.hero = { ...answers.hero, ...(style ? { tone: style } : {}) };
+  // The landing shows 24 pages: the close circle and the places (no photos of them here) give way to the photo story.
+  answers.issue = { ...answers.issue, skipRubrics: ['people', 'places'] };
   answers.favorites = { ...answers.favorites, playlist: 'Ninety One — Mooz\nЗемфира — Хочешь?\nIrina Kairatovna — Нашы\nDimash — Love of Tired Swans' };
-  return { ...full, formatId: 'a4-24', answers, contributions: full.contributions.slice(0, 3) };
+  return { ...full, formatId: 'a4-24', answers, contributions: full.contributions.slice(0, 3), issueUrl: 'https://coverme.kz/i/aigerim-30' };
 }
 
 const landingDraft: Draft = {
