@@ -23,6 +23,7 @@ export function NextAction({
   voiceHref,
   onContinue,
   demoQuestions = 0,
+  demoStarted = false,
   onDemo,
   onReview,
 }: {
@@ -41,6 +42,8 @@ export function NextAction({
   onContinue: () => void;
   /** How many questions the demo has (0: no demo for this product) and how to open it. */
   demoQuestions?: number;
+  /** Some demo answers are in: the card invites back to the demo instead of to start it. */
+  demoStarted?: boolean;
   onDemo?: () => void;
   onReview: () => void;
 }) {
@@ -62,7 +65,9 @@ export function NextAction({
     title = `Предоплата ${formatTenge(quote.deposit)}`;
     text =
       demoQuestions > 0 && onDemo
-        ? `Оплатите сейчас — или сначала посмотрите демо: ${demoQuestions} ${questions(demoQuestions)}, и вы увидите первые страницы своего журнала.`
+        ? demoStarted
+          ? 'Ваш демо-номер ждёт: откройте, покрутите журнал — и внесите предоплату, чтобы собрать весь.'
+          : `Оплатите сейчас — или сначала посмотрите демо: ${demoQuestions} ${questions(demoQuestions)}, и вы увидите обложку и первые страницы своего журнала.`
         : 'Оплатите сейчас — или сначала заполните анкету: ответы сохранятся, а оплатить можно в конце.';
     action = (
       <Button id="pay-deposit-top" size="lg" className="w-full sm:w-auto" loading={pending === 'deposit'} onClick={() => void pay('deposit')}>
@@ -72,7 +77,7 @@ export function NextAction({
     secondary =
       demoQuestions > 0 && onDemo ? (
         <Button variant="secondary" size="lg" className="w-full whitespace-normal! sm:w-auto" onClick={onDemo}>
-          Сначала посмотреть демо
+          {demoStarted ? 'Открыть демо' : 'Сначала посмотреть демо'}
         </Button>
       ) : (
         <Button variant="secondary" size="lg" className="w-full whitespace-normal! sm:w-auto" onClick={onContinue}>

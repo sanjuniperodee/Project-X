@@ -64,7 +64,7 @@ export class PreviewService {
       throw AppError.conflict('Ответьте на демо-вопросы — и мы соберём первые страницы номера');
     }
     const full = await this.full(project);
-    return { ...full, pages: full.pages.slice(0, DEMO_PAGES), warnings: [], fillerPages: 0, demo: true, totalPages: full.pages.length };
+    return { ...full, pages: demoPages(full.pages), warnings: [], fillerPages: 0, demo: true, totalPages: full.pages.length };
   }
 
   private full(project: ProjectView): Promise<ProjectPreview> {
@@ -84,8 +84,26 @@ export class PreviewService {
   }
 }
 
-/** Cover and the first spreads: enough to see the style and one's own words in it. */
+/**
+ * The demo shows the pages the demo answers fill best, in issue order: the cover (photo, style, name), the dossier,
+ * the three words, the interview and a quote. Not the contents or the pages still waiting for material.
+ */
 const DEMO_PAGES = 5;
+const DEMO_KINDS = ['cover', 'dossier', 'words', 'article', 'quote', 'spread', 'tastes'];
+
+function demoPages(pages: ProjectPreview['pages']): ProjectPreview['pages'] {
+  const picked = new Set<ProjectPreview['pages'][number]>();
+  for (const kind of DEMO_KINDS) {
+    for (const page of pages) {
+      if (picked.size >= DEMO_PAGES) break;
+      // One page of a kind, two for the interview (its opening spread).
+      const same = [...picked].filter((p) => p.kind === kind).length;
+      if (page.kind === kind && same < (kind === 'article' ? 2 : 1)) picked.add(page);
+    }
+  }
+  const chosen = pages.filter((p) => picked.has(p));
+  return chosen.length ? chosen : pages.slice(0, DEMO_PAGES);
+}
 
 function demoFields(product: Product) {
   return ownerSteps(product).flatMap((step) => step.fields.filter((field) => field.demo).map((field) => ({ stepId: step.id, field })));

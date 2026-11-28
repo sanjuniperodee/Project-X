@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatTenge,
+  isAnswered,
   isEditable,
   issueStyleField,
   issueStyleOf,
@@ -117,10 +118,12 @@ export function Workspace({
   const collapsed = project.status === 'draft' && mode === 'choose';
   const inDemo = project.status === 'draft' && mode === 'demo';
   /** The demo questions, step by step (only the steps that have some). */
-  const demoSteps = useMemo(
-    () => steps.map((s) => ({ ...s, fields: s.fields.filter((f) => f.demo) })).filter((s) => s.fields.length > 0),
-    [steps],
-  );
+  // The photo goes right after the name: the cover with their own face is what makes the demo.
+  const demoSteps = useMemo(() => {
+    const withDemo = steps.map((s) => ({ ...s, fields: s.fields.filter((f) => f.demo) })).filter((s) => s.fields.length > 0);
+    const photo = (s: (typeof withDemo)[number]) => s.fields.some((f) => f.type === 'photos');
+    return [...withDemo.slice(0, 1), ...withDemo.slice(1).filter(photo), ...withDemo.slice(1).filter((s) => !photo(s))];
+  }, [steps]);
   const demoQuestions = demoSteps.reduce((n, s) => n + s.fields.length, 0);
   const checkout = useCheckout(editKey);
   // Demo forms hold part of a step: merge into the latest saved answers so the rest of the step is kept.
@@ -397,6 +400,7 @@ export function Workspace({
         voiceHref={voiceHref}
         onContinue={continueQuestionnaire}
         demoQuestions={demoQuestions}
+        demoStarted={demoSteps.some((s) => s.fields.some((f) => isAnswered(f, project.answers[s.id]?.[f.id])))}
         onDemo={startDemo}
         onReview={() => focusAction('issue-preview', { block: 'start' })}
       />
@@ -437,11 +441,13 @@ export function Workspace({
             styleGate
           ) : (
             <>
-              <p className="text-sm text-muted">Демо · {demoQuestions} {demoQuestions < 5 ? 'вопроса' : 'вопросов'}</p>
+              <p className="text-sm text-muted">Демо · {demoQuestions} {demoQuestions < 5 ? 'вопроса' : 'вопросов'} · 3 минуты</p>
               <h2 id="demo-title" className="mt-1 font-display text-2xl font-semibold sm:text-3xl">
-                Пара ответов — и вы увидите свой журнал
+                {demoQuestions} ответов — и вы увидите свой журнал
               </h2>
-              <p className="mt-2 mb-6 max-w-[60ch] leading-relaxed text-muted">Ответы сохранятся и перейдут в полную анкету — заново ничего вводить не придётся.</p>
+              <p className="mt-2 mb-6 max-w-[60ch] leading-relaxed text-muted">
+                Добавьте портрет крупным планом — он встанет на обложку. Всё сохранится и после предоплаты перейдёт в полную анкету.
+              </p>
               {styleChip}
               <div className="mt-6 flex flex-col gap-10">
                 {demoSteps.map((step) => (
@@ -463,20 +469,16 @@ export function Workspace({
                   editKey={editKey}
                   project={project}
                   after={
-                    <div className="rounded-card border-2 border-ink p-5 sm:p-6">
-                      <h3 className="font-display text-xl font-semibold sm:text-2xl">Нравится? Дальше — весь номер</h3>
+                    // One way on from the demo: the deposit. The full questionnaire opens right after it.
+                    <div>
+                      <h3 className="font-display text-xl font-semibold sm:text-2xl">Нравится? Соберём весь номер</h3>
                       <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">
-                        Внесите предоплату {formatTenge(project.quote.deposit)}: откроется полная анкета ({steps.length} разделов), превью всех
-                        страниц и отправка в редакцию. Остаток — после согласования макета.
+                        Предоплата {formatTenge(project.quote.deposit)} — и сразу откроются полная анкета, ссылка для друзей и превью всех
+                        страниц. Ваши ответы уже там. Остаток — только после того, как одобрите макет.
                       </p>
-                      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                        <Button size="lg" className="w-full sm:w-auto" loading={checkout.pending === 'deposit'} onClick={() => void checkout.pay('deposit')}>
-                          Оплатить предоплату {formatTenge(project.quote.deposit)}
-                        </Button>
-                        <Button variant="secondary" size="lg" className="w-full sm:w-auto" onClick={continueQuestionnaire}>
-                          Сначала заполнить полную анкету
-                        </Button>
-                      </div>
+                      <Button size="lg" className="mt-4 w-full sm:w-auto" loading={checkout.pending === 'deposit'} onClick={() => void checkout.pay('deposit')}>
+                        Внести предоплату {formatTenge(project.quote.deposit)}
+                      </Button>
                       {checkout.error && (
                         <div className="mt-3">
                           <Notice tone="danger">{checkout.error}</Notice>
@@ -633,7 +635,7 @@ export function Workspace({
           {/* Fill in → look through the issue built from the answers → send. Before the deposit: how to unlock it. */}
           {editable && !needStyle && !project.layout?.status?.match(/pending|approved/) && (
             <div id="issue-preview" className="mt-12 scroll-mt-16">
-              <IssuePreview editKey={editKey} project={project} />
+              <IssuePreview editKey={editKey} project={project} demoAvailable={demoQuestions > 0} />
             </div>
           )}
 

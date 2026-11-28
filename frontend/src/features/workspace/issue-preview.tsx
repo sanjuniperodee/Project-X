@@ -16,7 +16,19 @@ const NOUN: Record<ProductId, string> = { glossy: 'номера', shezhire: 'к�
  * The issue built from the customer's own answers, before they send the materials: what they fill in is what they
  * see. Before the deposit — what it will be and how to unlock it.
  */
-export function IssuePreview({ editKey, project, after }: { editKey: string; project: ProjectView; /** Under the pages once they are shown. */ after?: ReactNode }) {
+export function IssuePreview({
+  editKey,
+  project,
+  after,
+  demoAvailable = true,
+}: {
+  editKey: string;
+  project: ProjectView;
+  /** Under the pages once they are shown. */
+  after?: ReactNode;
+  /** The product has demo questions: before the deposit the preview is a demo; otherwise it waits for the deposit. */
+  demoAvailable?: boolean;
+}) {
   const [preview, setPreview] = useState<ProjectPreview | null>(null);
   const [basis, setBasis] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -30,8 +42,11 @@ export function IssuePreview({ editKey, project, after }: { editKey: string; pro
     setError(null);
     const at = project.updatedAt;
     try {
-      setPreview(await browserApi.preview(editKey));
+      const next = await browserApi.preview(editKey);
+      setPreview(next);
       setBasis(at);
+      // The demo is the moment: bring it into view.
+      if (next.demo) window.requestAnimationFrame(() => document.getElementById('demo-result')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Превью не собралось. Попробуйте ещё раз через минуту.');
     } finally {
@@ -46,36 +61,49 @@ export function IssuePreview({ editKey, project, after }: { editKey: string; pro
     void load();
   }, [project.status, load]);
 
-  // Before the deposit: a demo — the first pages from the demo answers.
+  // Before the deposit: a demo — the best pages from the demo answers.
   const demo = project.status === 'draft';
   const outdated = preview && basis !== project.updatedAt;
+
+  if (demo && !demoAvailable) {
+    return (
+      <section aria-labelledby="preview-title" className="rounded-card border border-dashed border-line bg-surface p-6">
+        <h2 id="preview-title" className="font-display text-2xl font-semibold">
+          Превью {noun}
+        </h2>
+        <p className="mt-2 max-w-[62ch] leading-relaxed text-muted">
+          После предоплаты здесь появятся страницы из ваших ответов и фото — их можно листать, пока заполняете анкету.
+        </p>
+      </section>
+    );
+  }
+  if (demo) {
+    return (
+      <DemoResult
+        noun={noun}
+        productId={project.productId}
+        preview={preview}
+        outdated={Boolean(outdated)}
+        loading={loading}
+        error={error}
+        onBuild={() => void load()}
+        after={after}
+      />
+    );
+  }
   return (
     <section aria-labelledby="preview-title" className="rounded-card border border-line bg-surface p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 id="preview-title" className="font-display text-2xl font-semibold">
-            {demo ? `Демо ${noun}` : `Превью ${noun}`}
+            Превью {noun}
           </h2>
           <p className="mt-1 max-w-[62ch] leading-relaxed text-muted">
-            {demo
-              ? `Первые страницы из ваших ответов — в выбранном стиле. Весь ${noun === 'номера' ? 'номер' : noun === 'книги' ? 'книгу' : 'игру'} соберём после предоплаты и полной анкеты.`
-              : 'Страницы из ваших ответов и фото — как есть. После отправки в работу тексты отредактируют, а макет пришлём на согласование.'}
+            Страницы из ваших ответов и фото — как есть. После отправки в работу тексты отредактируют, а макет пришлём на согласование.
           </p>
         </div>
-        <Button
-          variant={outdated || (demo && !preview) ? 'primary' : 'secondary'}
-          size={demo && !preview ? 'lg' : undefined}
-          className={demo && !preview ? 'w-full sm:w-auto' : undefined}
-          loading={loading}
-          onClick={() => void load()}
-        >
-          {preview
-            ? outdated
-              ? 'Обновить — есть изменения'
-              : 'Обновить'
-            : demo
-              ? `Собрать демо ${noun}`
-              : 'Показать превью'}
+        <Button variant={outdated ? 'primary' : 'secondary'} loading={loading} onClick={() => void load()}>
+          {preview ? (outdated ? 'Обновить — есть изменения' : 'Обновить') : 'Показать превью'}
         </Button>
       </div>
       {error && (
@@ -104,19 +132,11 @@ export function IssuePreview({ editKey, project, after }: { editKey: string; pro
       )}
       {preview && (
         <>
-          {/* On phones the pages fold away: they are a long scroll between the last question and the send button.
-              The demo is the point of its screen, so it stays open. */}
-          {!preview.demo && (
-            <Button variant="secondary" className="mt-5 w-full lg:hidden" aria-expanded={showPages} onClick={() => setShowPages((v) => !v)}>
-              {showPages ? 'Свернуть страницы' : `Листать страницы (${preview.pages.length})`}
-            </Button>
-          )}
-          <div className={cn('mt-6', !showPages && !preview.demo && 'hidden lg:block')}>
-            {preview.demo && preview.totalPages ? (
-              <p className="mb-3 text-sm text-muted">
-                Демо: {preview.pages.length} из {preview.totalPages} страниц
-              </p>
-            ) : null}
+          {/* On phones the pages fold away: they are a long scroll between the last question and the send button. */}
+          <Button variant="secondary" className="mt-5 w-full lg:hidden" aria-expanded={showPages} onClick={() => setShowPages((v) => !v)}>
+            {showPages ? 'Свернуть страницы' : `Листать страницы (${preview.pages.length})`}
+          </Button>
+          <div className={cn('mt-6', !showPages && 'hidden lg:block')}>
             <LayoutPages pages={preview.pages} spreads={READ_AS_SPREADS[project.productId]} />
           </div>
           {after && <div className="mt-6">{after}</div>}
@@ -124,4 +144,92 @@ export function IssuePreview({ editKey, project, after }: { editKey: string; pro
       )}
     </section>
   );
+}
+
+/**
+ * The demo: a big "build my issue" moment, then the customer's own magazine in 3D (their cover, their words), the
+ * locked rest of the issue and one way on — the deposit.
+ */
+function DemoResult({
+  noun,
+  productId,
+  preview,
+  outdated,
+  loading,
+  error,
+  onBuild,
+  after,
+}: {
+  noun: string;
+  productId: ProductId;
+  preview: ProjectPreview | null;
+  outdated: boolean;
+  loading: boolean;
+  error: string | null;
+  onBuild: () => void;
+  after?: ReactNode;
+}) {
+  const locked = preview?.totalPages ? Math.max(0, preview.totalPages - preview.pages.length) : 0;
+  return (
+    <section id="demo-result" aria-labelledby="preview-title" className="scroll-mt-4 overflow-hidden rounded-card border-2 border-ink bg-surface">
+      <div className="p-5 sm:p-8">
+        <h2 id="preview-title" className="font-display text-2xl font-semibold sm:text-3xl">
+          {preview ? 'Вот ваш журнал' : `Соберём демо ${noun}`}
+        </h2>
+        <p className="mt-2 max-w-[62ch] leading-relaxed text-muted">
+          {preview
+            ? 'Обложка и первые страницы — из ваших ответов, в выбранном стиле. Покрутите журнал и полистайте.'
+            : 'Обложка с вашим фото, досье и интервью — из того, что вы ответили выше. Это займёт несколько секунд.'}
+        </p>
+        {(!preview || outdated) && (
+          <Button size="lg" className="mt-5 w-full sm:w-auto" loading={loading} onClick={onBuild}>
+            {preview ? 'Пересобрать с новыми ответами' : `Собрать мой ${noun === 'номера' ? 'номер' : noun === 'книги' ? 'книгу' : 'игру'}`}
+          </Button>
+        )}
+        {error && (
+          <div className="mt-4">
+            <Notice tone="danger">{error}</Notice>
+          </div>
+        )}
+        {loading && !preview && (
+          <div aria-live="polite" className="mt-6 flex items-center gap-5">
+            <span aria-hidden className="block aspect-[210/297] w-24 shrink-0 animate-pulse rounded-[4px] bg-ink/10" />
+            <p className="text-muted">Верстаем обложку, досье и интервью…</p>
+          </div>
+        )}
+      </div>
+      {preview && (
+        <>
+          <div className="border-t border-line bg-bg/60 p-4 sm:p-8">
+            <LayoutPages pages={preview.pages} spreads={false} productId={productId} initialMode="3d" />
+          </div>
+          {locked > 0 && (
+            <div className="border-t border-line p-5 sm:p-8">
+              <p className="font-semibold">Ещё {locked} {pagesWord(locked)} — после предоплаты</p>
+              <p className="mt-1 text-sm leading-relaxed text-muted">Интервью целиком, истории друзей, фотосессия, хронология, игры для гостей.</p>
+              <ul aria-hidden className="mt-4 flex gap-2 overflow-hidden">
+                {Array.from({ length: Math.min(locked, 12) }, (_, i) => (
+                  <li key={i} className="relative aspect-[210/297] w-12 shrink-0 rounded-[3px] bg-ink/[0.07] sm:w-16">
+                    <svg viewBox="0 0 24 24" className="absolute inset-0 m-auto size-4 text-ink/30" fill="none" stroke="currentColor" strokeWidth={2}>
+                      <rect x="5" y="11" width="14" height="10" rx="2" />
+                      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+                    </svg>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {after && <div className="border-t border-line p-5 sm:p-8">{after}</div>}
+        </>
+      )}
+    </section>
+  );
+}
+
+function pagesWord(n: number) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return 'страница';
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'страницы';
+  return 'страниц';
 }
