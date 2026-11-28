@@ -30,7 +30,7 @@ export function Deadline({ productionDays, expressDays, expressPrice }: { produc
 
   let tone: 'ok' | 'express' | 'late' | 'idle' = 'idle';
   let title = 'Выберите дату праздника';
-  let text = `Макет готов на следующий день после того, как вы отправите материалы. Печать и доставка — ${productionDays} дней после согласования.`;
+  let text = `Макет — на следующий день после материалов, печать и доставка — ${productionDays} дней после согласования.`;
   if (days !== null && days < 0) {
     title = 'Эта дата уже прошла';
     text = 'Выберите день праздника — посчитаем, когда отправить материалы.';
@@ -52,22 +52,35 @@ export function Deadline({ productionDays, expressDays, expressPrice }: { produc
     text = 'Но макет будет готов на следующий день: номер можно листать онлайн и показать на празднике с экрана, а журнал вручить позже.';
   }
 
+  // Compact: one line with the date field, one short answer. The field shows its own hint while empty (iOS draws an
+  // empty box there) and never grows wider than the card (iOS date inputs have an intrinsic width).
   return (
-    <div className="border-2 border-black bg-white p-6 sm:p-8">
-      <label htmlFor={id} className="block text-sm font-semibold tracking-[0.12em] uppercase">
-        Успеем к празднику?
-      </label>
-      <input
-        id={id}
-        type="date"
-        value={value}
-        min={iso(today)}
-        onChange={(e) => setValue(e.target.value)}
-        className="mt-4 h-14 w-full border-2 border-black bg-white px-4 text-lg font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glossy-fuchsia"
-      />
-      <div aria-live="polite" className="mt-5">
-        <p className={`font-display text-2xl leading-tight font-black ${tone === 'late' ? '' : tone === 'idle' ? 'text-muted' : 'text-glossy-fuchsia'}`}>{title}</p>
-        <p className="mt-2 leading-relaxed text-muted">{text}</p>
+    <div className="border-2 border-black bg-white p-4 sm:p-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <label htmlFor={id} className="text-sm font-semibold tracking-[0.12em] uppercase">
+          Успеем к празднику?
+        </label>
+        <span className="relative block w-full min-w-0 sm:w-56">
+          <input
+            id={id}
+            type="date"
+            value={value}
+            min={iso(today)}
+            onChange={(e) => setValue(e.target.value)}
+            className={`block h-12 w-full max-w-full min-w-0 appearance-none border-2 border-black bg-white px-3 text-base font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glossy-fuchsia [&::-webkit-date-and-time-value]:text-left ${value ? '' : 'text-transparent'}`}
+          />
+          {!value && (
+            <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base text-muted">
+              Дата праздника
+            </span>
+          )}
+        </span>
+      </div>
+      <div aria-live="polite" className="mt-3">
+        {tone !== 'idle' || days !== null ? (
+          <p className={`text-lg leading-snug font-bold ${tone === 'late' ? '' : tone === 'idle' ? 'text-muted' : 'text-glossy-fuchsia'}`}>{title}</p>
+        ) : null}
+        <p className="mt-1 text-sm leading-relaxed text-muted">{text}</p>
       </div>
     </div>
   );
