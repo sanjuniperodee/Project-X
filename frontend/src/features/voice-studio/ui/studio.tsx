@@ -607,9 +607,12 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
           <span className="font-display text-xl font-black">{product.name}</span>
           <span className="ml-3 text-sm text-muted">{project.subject}</span>
         </p>
-        <Link href={workspaceHref} className="shrink-0 rounded-full border border-line px-4 py-2 text-sm backdrop-blur-md transition-colors hover:bg-white/15">
-          {scene === 'intro' || scene === 'talk' ? 'Заполнить анкету самому' : 'К заказу'}
-        </Link>
+        {/* On the intro the way out sits under the main button: the top is for the product, not for leaving. */}
+        {scene !== 'intro' && (
+          <Link href={workspaceHref} className="shrink-0 rounded-full border border-line px-4 py-2 text-sm backdrop-blur-md transition-colors hover:bg-white/15">
+            {scene === 'talk' ? 'Заполнить анкету самому' : 'К заказу'}
+          </Link>
+        )}
       </header>
 
       {/* The orb: the whole stage while we talk, a small presence next to the finished issue. */}
@@ -662,6 +665,9 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
             <p className="text-sm text-muted lg:hidden">
               Записано {progress.answered} из {progress.total}
             </p>
+            <Link href={workspaceHref} className="-mt-2 rounded-full px-4 py-2.5 text-[15px] text-muted underline decoration-1 underline-offset-4 transition-colors hover:text-ink">
+              Заполнить анкету самому
+            </Link>
           </div>
         )}
 
