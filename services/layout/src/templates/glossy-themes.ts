@@ -53,6 +53,13 @@ export interface GlossyTheme {
    * hearts, sparkles), the colour of the washi tape and of the paper of pasted-in prints.
    */
   decor: { motif: 'kiss' | 'star' | 'heart' | 'sparkle'; tape: string; print: string };
+  /**
+   * How much of that decoration one issue may carry. Repeating the same sticker, script word and taped print on
+   * every page is what makes a generated issue look generated: a real art director uses them as accents.
+   * `script` — title lockups with a script word, per issue; `stickers` — stickers per issue; `tape` — prints are
+   * taped in; `tilt` — how much of the planned angle a pasted print keeps (0 straight, 1 as planned).
+   */
+  restraint: { script: number; stickers: number; tape: boolean; tilt: number };
   masthead: string;
   mastheadTracking: number;
   headlineUppercase: boolean;
@@ -120,6 +127,7 @@ const VOGUE: GlossyTheme = {
   portraitShape: 'rect',
   cover: 'classic',
   decor: { motif: 'kiss', tape: '#e3d6c1', print: '#ffffff' },
+  restraint: { script: 2, stickers: 0, tape: false, tilt: 0.4 },
 };
 
 const TABLOID: GlossyTheme = {
@@ -165,6 +173,7 @@ const TABLOID: GlossyTheme = {
   portraitShape: 'rect',
   cover: 'tabloid',
   decor: { motif: 'star', tape: '#111111', print: '#ffffff' },
+  restraint: { script: 2, stickers: 3, tape: true, tilt: 0.7 },
 };
 
 const TENDER: GlossyTheme = {
@@ -210,6 +219,7 @@ const TENDER: GlossyTheme = {
   portraitShape: 'circle',
   cover: 'airy',
   decor: { motif: 'heart', tape: '#e6c3bd', print: '#ffffff' },
+  restraint: { script: 3, stickers: 3, tape: true, tilt: 0.6 },
 };
 
 const NOIR: GlossyTheme = {
@@ -255,6 +265,7 @@ const NOIR: GlossyTheme = {
   portraitShape: 'rect',
   cover: 'noir',
   decor: { motif: 'sparkle', tape: '#c9a24a', print: '#f1ece2' },
+  restraint: { script: 1, stickers: 0, tape: false, tilt: 0.3 },
 };
 
 const THEMES: Record<GlossyStyle, GlossyTheme> = { vogue: VOGUE, tabloid: TABLOID, tender: TENDER, noir: NOIR };

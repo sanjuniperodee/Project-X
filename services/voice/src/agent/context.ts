@@ -46,6 +46,7 @@ const PAGE_KINDS: Record<string, string> = {
   cover: 'обложка', contents: 'содержание', letter: 'письмо редактора', dossier: 'досье', article: 'статья', tastes: 'вкусы',
   timeline: 'хронология', numbers: 'в цифрах', horoscope: 'гороскоп', 'then-now': 'тогда и сейчас', rules: 'правила жизни',
   friends: 'друзья', words: 'одним словом', photos: 'фото', quote: 'цитата', wishes: 'пожелания', back: 'задняя обложка',
+  bag: 'что в сумке', playlist: 'плейлист', facts: 'факты о герое',
 };
 
 export function editVariables(product: Product, project: ProjectView): AgentVariables {

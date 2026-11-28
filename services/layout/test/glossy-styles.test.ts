@@ -68,6 +68,7 @@ describe('Cover Me styles', () => {
         tagline: 'Женщина, которая доходит до озера',
         horoscope: 'Стрелец, этот год ваш. Только не опаздывайте на плов.',
         rubrics: [{ rubric: 'rules', title: 'Кодекс Айгерим', deck: 'Шесть правил без исключений' }],
+        facts: [],
         quiz: [],
       },
     };
@@ -76,9 +77,9 @@ describe('Cover Me styles', () => {
     expect(texts(doc, 'cover').toLowerCase()).toContain('озера');
     expect(doc.pages.map((p) => p.kind)).toContain('horoscope');
     expect(texts(doc, 'horoscope')).toContain('Стрелец');
-    // Without the AI the template words its own, still personal, titles.
+    // Without the AI the template titles rubrics with the answers themselves, not with stock phrases.
     expect(build(withStyle('vogue')).pages.map((p) => p.kind)).not.toContain('horoscope');
-    expect(texts(build(withStyle('vogue')), 'tastes')).toContain('Что любит Айгерим');
+    expect(texts(build(withStyle('vogue')), 'tastes')).toContain('Мамин бешбармак');
   });
 });
 
@@ -246,21 +247,29 @@ describe('Cover Me collage pages', () => {
     expect(text).toContain('ninety one');
   });
 
-  it('stands the hero in the middle of «Цифры» and «Одним словом»: cut out when the photo has a silhouette, in an arch otherwise', () => {
+  it('stands the hero in the middle of «Цифры» and «Одним словом» as a straight photo, never cut out', () => {
     const plain = build(withStyle('vogue'));
+    const used = new Set<string>();
     for (const kind of ['numbers', 'words']) {
       const figures = page(plain, kind).filter((e) => e.type === 'image');
       expect(figures).toHaveLength(1);
-      expect(figures[0]!.type === 'image' && figures[0]!.clip).toMatch(/^M.* A/);
+      const figure = figures[0]!;
+      expect(figure.type === 'image' && (figure.cutout ?? figure.clip)).toBeFalsy();
+      // A different photo on each page.
+      const key = (figure as { photo: { key: string } }).photo.key;
+      expect(used.has(key)).toBe(false);
+      used.add(key);
     }
     const silhouette = { outline: [0.3, 1, 0.35, 0.3, 0.5, 0.12, 0.65, 0.3, 0.7, 1], box: { x: 0.3, y: 0.12, w: 0.4, h: 0.88 }, head: { top: 0.12, cx: 0.5, width: 0.2, height: 0.2 }, area: 0.3 };
     const traced: PhotoLibrary = { get: (ref) => ({ key: `${ref.id}.jpg`, width: 900, height: 1200, ...(ref.id === 'cover0' || ref.id === 'g1' ? { silhouette } : {}) }) };
     const doc = glossyTemplate.build({ product: f.products.glossy, source: withStyle('vogue'), draft: f.glossyDraft, photos: traced }, fonts);
-    const cut = (kind: string) => page(doc, kind).find((e) => e.type === 'image');
-    expect(cut('numbers')).toMatchObject({ cutout: { outline: { width: expect.any(Number) } } });
-    // Figures take turns: the gallery photo first, then the cover's.
-    expect((cut('numbers') as { photo: { key: string } }).photo.key).toBe('g1.jpg');
-    expect((cut('words') as { photo: { key: string } }).photo.key).toBe('cover0.jpg');
+    // Only the cover lifts the hero out of the photo; the collage frames its photo on the person.
+    const cutouts = doc.pages.filter((p) => p.kind !== 'cover').flatMap((p) => p.elements).filter((e) => e.type === 'image' && e.cutout);
+    expect(cutouts).toEqual([]);
+    const numbers = page(doc, 'numbers').find((e) => e.type === 'image') as { photo: { key: string }; box: { x: number; w: number }; crop: { x: number; w: number } };
+    expect(numbers.photo.key).not.toBe('cover0.jpg');
+    const personCentre = numbers.crop.x + numbers.crop.w * 0.5;
+    expect(Math.abs(personCentre - (numbers.box.x + numbers.box.w / 2))).toBeLessThan(1);
   });
 
   it('sets every friend’s word on a label and the rules on a notebook sheet', () => {
@@ -321,7 +330,7 @@ describe('Cover Me games: the AI quiz and the words of the search', () => {
   it('prints the AI’s quiz when it is sound and falls back to the answers when it is not', () => {
     const quiz = Array.from({ length: 5 }, (_, i) => ({ question: `Вопрос ИИ ${i + 1}?`, options: [`Верно ${i}`, `Мимо ${i}`, `Совсем мимо ${i}`], answer: i % 3 }));
     const text = (art: object) =>
-      build(withStyle('vogue'), { ...f.glossyDraft, art: { rubrics: [], tagline: '', horoscope: '', quiz: [], ...art } })
+      build(withStyle('vogue'), { ...f.glossyDraft, art: { rubrics: [], tagline: '', horoscope: '', facts: [], quiz: [], ...art } })
         .pages.find((p) => p.kind === 'quiz')!
         .elements.flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : []))
         .join(' | ');
@@ -343,5 +352,44 @@ describe('Cover Me games: the AI quiz and the words of the search', () => {
     expect(words).toContain('БЕШБАРМАК');
     expect(words).not.toContain('МАМИН');
     expect(words).not.toContain('ФЛЭТ');
+  });
+});
+
+describe('Cover Me pages of one idea and restraint', () => {
+  const facts = ['Пьёт кофе стоя', 'Всем пишет голосовыми', 'Говорит «короче» перед самой длинной историей', 'Сова, которая притворяется жаворонком', 'Опаздывает везде, кроме плова', 'Пробежала марафон в 2024 году'];
+  const full = (): LayoutSource => {
+    const source = f.glossyFullSource();
+    return { ...source, answers: { ...source.answers, favorites: { ...source.answers.favorites, playlist: 'Ninety One — Mooz\nЗемфира — Хочешь?' } } };
+  };
+  const draft: Draft = { ...f.glossyDraft, art: { rubrics: [], tagline: '', horoscope: '', facts, quiz: [] } };
+  const deep = (list: ReturnType<typeof build>['pages'][number]['elements']): typeof list => list.flatMap((e) => (e.type === 'group' ? [e, ...deep(e.elements)] : [e]));
+
+  it('sets the bag, the playlist and the facts from the answers, and the blitz does not repeat the bag', () => {
+    const doc = build(full(), draft);
+    const kinds = doc.pages.map((p) => p.kind);
+    for (const kind of ['bag', 'playlist', 'facts']) expect(kinds).toContain(kind);
+    expect(texts(doc, 'bag')).toContain('Гигиеничка');
+    expect(texts(doc, 'blitz')).not.toContain('курт');
+    expect(texts(doc, 'playlist')).toContain('Mooz');
+    expect(texts(doc, 'playlist')).toContain('Ах, какая женщина');
+    expect(texts(doc, 'facts')).toContain('Всем пишет голосовыми');
+  });
+
+  it('leaves a page of one idea out when its answers are too thin', () => {
+    const doc = build(withStyle('vogue'));
+    for (const kind of ['bag', 'playlist', 'facts']) expect(doc.pages.map((p) => p.kind)).not.toContain(kind);
+  });
+
+  it('keeps decoration to accents: no stickers in «Глянец», a few in «Нежность», no template captions', () => {
+    const paths = (doc: ReturnType<typeof build>) => doc.pages.flatMap((p) => deep(p.elements)).filter((e) => e.type === 'path' && e.fill && !e.stroke).length;
+    const vogue = build(full(), draft);
+    const tender = build({ ...full(), answers: { ...full().answers, hero: { ...full().answers.hero, tone: 'tender' } } }, draft);
+    expect(texts(vogue)).not.toMatch(/сохранить навсегда|на память|в рамку|вот это взгляд/);
+    // Glows are gone: no blurred ellipses anywhere.
+    expect(vogue.pages.flatMap((p) => deep(p.elements)).some((e) => e.type === 'ellipse' && e.glow)).toBe(false);
+    expect(paths(tender)).toBeGreaterThan(0);
+    // The script face: the editor's signature, the line over the interview opener, the friends' words, two lockups.
+    const scripts = (doc: ReturnType<typeof build>, font: string) => doc.pages.filter((p) => deep(p.elements).some((e) => e.type === 'text' && e.lines.some((l) => l.style.font === font))).length;
+    expect(scripts(vogue, 'greatvibes-400')).toBeLessThanOrEqual(8);
   });
 });

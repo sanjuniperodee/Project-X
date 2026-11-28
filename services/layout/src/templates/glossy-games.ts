@@ -1,5 +1,5 @@
 import { A4, mm } from '../domain/document';
-import { aura, label, lockup, rng, sprinkle, tape, tilt } from './glossy-decor';
+import { label, lockup, rng, sprinkle, tape, tilt } from './glossy-decor';
 import { BOTTOM, CONTENT, folio, GUTTER, MARGIN, plural, TOP, type Issue, type Styles } from './glossy-kit';
 import type { Composer } from './template';
 
@@ -74,7 +74,6 @@ const LETTERS = ['А', 'Б', 'В'];
 export function quizPage(c: Composer, s: Styles, issue: Issue, questions: QuizQuestion[]) {
   const t = s.t;
   const page = c.addPage('quiz', A4, t.soft);
-  aura(page, A4.w * 0.9, mm(26), mm(90), t.cover === 'tabloid' ? t.card : t.accent, 0.24);
   const used = lockup(c, s, page, 'Тест', 'для гостей', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { maxSize: 96 });
   const sub = c.fit(page, `Насколько хорошо вы знаете ${issue.hero}? Отвечайте честно, не подглядывая в номер`, { ...s.deck, size: 14 }, { x: MARGIN, y: TOP + used + mm(1), w: CONTENT.w * 0.8, h: mm(13) }, { minSize: 10, maxLines: 2 });
   const top = TOP + used + sub + mm(7);
@@ -173,7 +172,6 @@ export function puzzlePage(c: Composer, s: Styles, issue: Issue, words: string[]
   const { grid, placed } = wordSearch(words, size, `${issue.hero}:puzzle`);
   const page = c.addPage('puzzle', A4, t.accent);
   const second = t.cover === 'tabloid' ? t.soft : t.cover === 'noir' ? t.paper : t.ink;
-  aura(page, A4.w / 2, A4.h * 0.55, mm(125), t.onAccent, 0.18);
   const used = lockup(c, s, page, 'Найди', 'слова', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { color: t.onAccent, scriptColor: second, maxSize: 96 });
   const sub = c.fit(page, `В квадрате ${plural(placed.length, ['спрятано', 'спрятаны', 'спрятано'])} ${placed.length} ${plural(placed.length, ['слово', 'слова', 'слов'])} из жизни ${issue.hero}: по горизонтали, вертикали и диагонали`, { ...s.deck, size: 14, color: t.onAccent }, { x: MARGIN, y: TOP + used + mm(1), w: CONTENT.w * 0.8, h: mm(13) }, { minSize: 10, maxLines: 2 });
   const top = TOP + used + sub + mm(9);

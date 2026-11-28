@@ -64,27 +64,27 @@ export function sticker(page: Page, motif: Motif, cx: number, cy: number, size: 
   else draw(page);
 }
 
-/** The style's own sticker (a kiss, a star, a heart, a sparkle). */
+/** The style's own sticker (a kiss, a star, a heart, a sparkle), while the issue's sticker budget lasts. */
 export function motif(page: Page, s: Styles, cx: number, cy: number, size: number, options: { color?: string; angle?: number; opacity?: number } = {}): void {
+  if (s.budget.stickers <= 0) return;
+  s.budget.stickers--;
   sticker(page, s.t.decor.motif, cx, cy, size, options.color ?? s.t.accent, options);
 }
 
 /**
- * A few stickers of the style around anchor points: sizes and angles vary with the seed, the
- * second colour (when given) alternates with the accent.
+ * A sticker of the style at the first anchor point (size and angle from the seed), within the issue's budget.
+ * The other anchors are alternatives kept by the callers; one sticker on a page is an accent, three are wallpaper.
  */
 export function sprinkle(page: Page, s: Styles, seed: string, anchors: Array<{ x: number; y: number }>, size: number, colors: string[] = [s.t.accent]): void {
+  const a = anchors[0];
+  if (!a) return;
   const random = rng(seed);
-  const companion: Motif = s.t.decor.motif === 'kiss' ? 'heart' : s.t.decor.motif === 'star' ? 'sparkle' : s.t.decor.motif === 'heart' ? 'sparkle' : 'star';
-  anchors.forEach((a, i) => {
-    const kind = i % 3 === 2 ? companion : s.t.decor.motif;
-    const scale = 0.7 + random() * 0.6;
-    sticker(page, kind, a.x + (random() - 0.5) * mm(4), a.y + (random() - 0.5) * mm(4), size * scale * (kind === s.t.decor.motif ? 1 : 0.6), colors[i % colors.length]!, { angle: (random() - 0.5) * 50 });
-  });
+  motif(page, s, a.x, a.y, size * (0.8 + random() * 0.3), { color: colors[0]!, angle: (random() - 0.5) * 40 });
 }
 
 /** A strip of translucent washi tape centred at (cx, cy). */
 export function tape(page: Page, s: Styles, cx: number, cy: number, width: number, angle: number, color = s.t.decor.tape): void {
+  if (!s.t.restraint.tape) return;
   const h = mm(6.5);
   tilt(page, angle, { x: cx, y: cy }, (layer) => {
     layer.elements.push({ type: 'rect', box: { x: cx - width / 2, y: cy - h / 2, w: width, h }, fill: color, opacity: 0.72 });
@@ -124,7 +124,9 @@ export function print(c: Composer, s: Styles, page: Page, photo: PhotoRef, o: Pr
   const h = pad + ph + lip;
   const x = o.cx - o.w / 2;
   const y = o.cy - h / 2;
-  tilt(page, o.angle ?? 0, { x: o.cx, y: o.cy }, (layer) => {
+  // Prints lie nearly straight: a tilt on every photo reads as a filter, not as a hand.
+  const angle = Math.max(-1.5, Math.min(1.5, (o.angle ?? 0) * t.restraint.tilt));
+  tilt(page, angle, { x: o.cx, y: o.cy }, (layer) => {
     layer.elements.push({ type: 'rect', box: { x: x + mm(1.1), y: y + mm(1.6), w: o.w, h }, fill: '#000000', opacity: 0.16 });
     layer.elements.push({ type: 'rect', box: { x, y, w: o.w, h }, fill: t.decor.print, stroke: { color: '#d8d2ca', width: 0.3 } });
     c.image(layer, photo, { x: x + pad, y: y + pad, w: pw, h: ph }, { focusY: o.focusY ?? 0.3 });
@@ -164,26 +166,7 @@ export function verticalType(c: Composer, page: Page, text: string, style: TextS
   });
 }
 
-/** Handwritten captions for prints without their own: the template's, picked by the seed. */
-const CAPTIONS = ['на память', 'тот самый день', 'любимый кадр', 'вот это взгляд', 'в рамку!', 'сохранить навсегда', 'и это тоже ты', 'настроение: такое'];
-export function captions(seed: string, hero: string): () => string {
-  const random = rng(seed);
-  const pool = [`${hero} ♥`.replace(' ♥', ''), ...CAPTIONS];
-  let last = -1;
-  return () => {
-    let i = Math.floor(random() * pool.length);
-    if (i === last) i = (i + 1) % pool.length;
-    last = i;
-    return pool[i]!;
-  };
-}
-
 // ---------- Composition blocks ----------
-
-/** A soft pool of colour behind the content (an «aura»), radius `r`. */
-export function aura(page: Page, cx: number, cy: number, r: number, color: string, opacity = 0.5): void {
-  page.elements.push({ type: 'ellipse', cx, cy, rx: r, ry: r, fill: color, opacity, glow: true });
-}
 
 /** Vertical stripes filling `box`: one path, `step` wide pairs with the coloured half `ratio` of it. */
 export function stripes(page: Page, box: Box, step: number, color: string, ratio = 0.5, opacity?: number): void {
@@ -231,42 +214,40 @@ export function hasFigure(photo: PhotoRef | undefined): photo is PhotoRef & { si
 }
 
 /**
- * The hero as a sticker: the person cut out of the photo with a paper-white edge, standing on
- * the bottom of `box` and as large as fits it. Photos without a silhouette are set into an
- * arch instead. Returns the box actually covered.
+ * The hero on a collage page: the photo as a straight panel standing on the bottom of `box`, cropped around the
+ * person when the photo has a traced silhouette. The person is not cut out of the photo: an automatic mask with a
+ * paper edge on a colour field is the «photoshop» look the issue avoids (only the cover lifts the head over the
+ * masthead). Returns the box actually covered.
  */
-export function figure(c: Composer, s: Styles, page: Page, photo: PhotoRef, box: Box, options: { outline?: string; edge?: number } = {}): Box {
-  if (!hasFigure(photo)) {
-    const w = Math.min(box.w, box.h * 0.72);
-    const arch = { x: box.x + (box.w - w) / 2, y: box.y, w, h: box.h };
-    c.image(page, photo, arch, { clip: archPath(arch), focusY: 0.25, stroke: { color: options.outline ?? s.t.decor.print, width: 2.4 } });
-    return arch;
-  }
-  const sil = photo.silhouette;
-  const edge = options.edge ?? 2.6;
-  const scale = Math.min(box.w / (sil.box.w * photo.width), box.h / (sil.box.h * photo.height));
+export function figure(c: Composer, s: Styles, page: Page, photo: PhotoRef, box: Box, options: { outline?: string } = {}): Box {
+  const w = Math.min(box.w, box.h * 0.8);
+  const frame = { x: box.x + (box.w - w) / 2, y: box.y, w, h: box.h };
+  const scale = Math.max(frame.w / photo.width, frame.h / photo.height);
   const cw = photo.width * scale;
   const ch = photo.height * scale;
-  const pw = sil.box.w * cw;
-  const ph = sil.box.h * ch;
-  const px = box.x + (box.w - pw) / 2;
-  const py = box.y + box.h - ph;
-  const crop = { x: px - sil.box.x * cw, y: py - sil.box.y * ch, w: cw, h: ch };
-  // A figure cut by the bottom of its photo keeps a flat foot: no paper edge under it.
-  const cut = sil.box.y + sil.box.h > 0.985;
-  page.elements.push({
-    type: 'image',
-    photo,
-    box: { x: px - edge * 2, y: py - edge * 2, w: pw + edge * 4, h: ph + edge * (cut ? 2 : 4) },
-    crop,
-    cutout: { outline: { color: options.outline ?? s.t.decor.print, width: edge } },
-  });
-  return { x: px, y: py, w: pw, h: ph };
+  const sil = hasFigure(photo) ? photo.silhouette : undefined;
+  // Centre the person; keep the head a little under the top edge.
+  const centerX = sil ? (sil.box.x + sil.box.w / 2) * cw : cw / 2;
+  const headY = sil ? sil.box.y * ch : ch * 0.12;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const crop = {
+    x: clamp(frame.x + frame.w / 2 - centerX, frame.x + frame.w - cw, frame.x),
+    y: clamp(frame.y + frame.h * 0.06 - headY, frame.y + frame.h - ch, frame.y),
+    w: cw,
+    h: ch,
+  };
+  c.image(page, photo, frame, { crop, ...(options.outline ? { stroke: { color: options.outline, width: 2.4 } } : {}) });
+  return frame;
 }
 
+/** Script halves of lockups that only decorate («Любимое навсегда»): without the script they are simply left out. */
+const DECORATIVE_SCRIPT = new Set(['навсегда', 'и факты', 'без раздумий', 'этого номера', 'на память']);
+
 /**
- * The title lockup of the collage pages: one word huge in the display face, a second in script
- * laid across its lower right. Returns the height taken from the top of `box`.
+ * The title lockup of the collage pages: one word huge in the display face, and the second line under it. While the
+ * issue's script budget lasts the second line is a script word laid across the lower right of the big one (the
+ * scrapbook signature); after that it is set as a plain italic deck, or left out when it is only decoration.
+ * Returns the height taken from the top of `box`.
  */
 export function lockup(
   c: Composer,
@@ -275,7 +256,7 @@ export function lockup(
   big: string,
   script: string,
   box: Box,
-  options: { color?: string; scriptColor?: string; maxSize?: number; align?: 'left' | 'center' } = {},
+  options: { color?: string; scriptColor?: string; maxSize?: number; align?: 'left' | 'center'; essential?: boolean } = {},
 ): number {
   const t = s.t;
   const maxSize = options.maxSize ?? 104;
@@ -286,6 +267,19 @@ export function lockup(
   const size = line?.style.size ?? maxSize;
   const width = line?.width ?? box.w;
   const left = options.align === 'center' ? box.x + (box.w - width) / 2 : box.x;
+  if (!script.trim()) return used;
+  if (s.budget.script <= 0) {
+    if (DECORATIVE_SCRIPT.has(script)) return used;
+    if (!options.essential) {
+      // The second half of a title («Близкий круг», «Места силы»): a second line in the same face, smaller.
+      const second = c.fit(page, script, { ...style, size: size * 0.62 }, { x: box.x, y: box.y + used + mm(0.5), w: box.w, h: size * 0.7 }, { minSize: 24, maxLines: 1 });
+      return used + second + mm(1);
+    }
+    const deckSize = Math.max(14, Math.min(24, size * 0.26));
+    const deck = c.fit(page, script, { font: t.fonts.serifItalic, size: deckSize, leading: 1.15, color: options.color ?? t.ink, align: options.align ?? 'left' }, { x: box.x, y: box.y + used + mm(1), w: box.w, h: deckSize * 2.4 }, { minSize: 10, maxLines: 2 });
+    return used + deck + mm(2);
+  }
+  s.budget.script--;
   const scriptSize = size * (t.fonts.script.startsWith('caveat') ? 0.5 : 0.66);
   const sw = Math.max(width * 0.9, mm(70));
   // A marker hand sits under the word rather than across it: capitals over capitals do not read.
