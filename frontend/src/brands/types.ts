@@ -25,6 +25,8 @@ export interface BrandDefinition {
   VoiceStudio?: ComponentType<VoiceStudioProps>;
   /** Short call to action used in the header and final blocks. */
   cta: string;
+  /** Sections of the landing linked from the header (anchors on the brand's home page). */
+  nav?: Array<{ label: string; anchor: string }>;
   /** Classes for the site chrome, so app pages wear the brand too. */
   chrome: { header: string; footer: string };
   copy: {

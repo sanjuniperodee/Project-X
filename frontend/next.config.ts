@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@px/contracts', '@px/portrait'],
   outputFileTracingRoot: repoRoot,
   turbopack: { root: repoRoot },
+  // Sample pages carry a version in the query string (see brands/glossy/sample-issue.ts).
+  images: { localPatterns: [{ pathname: '/coverme/**' }, { pathname: '/**', search: '' }] },
   // The try-on's model and runtime (scripts/portrait-assets.mjs): versioned names, cached for good.
   async headers() {
     const immutable = [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }];

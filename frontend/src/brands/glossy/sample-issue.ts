@@ -38,10 +38,16 @@ const RUBRICS = [
 
 export const SAMPLE_PAGE_SIZE = { width: 910, height: 1287 };
 
+/**
+ * Bump when the files are regenerated: the image optimiser and browsers cache by URL, and the
+ * file names stay the same.
+ */
+const VERSION = 8;
+
 export const SAMPLE_PAGES: SamplePage[] = RUBRICS.map((rubric, i) => ({
   number: i + 1,
   rubric,
-  src: `/coverme/issue/${String(i + 1).padStart(2, '0')}.webp`,
+  src: `/coverme/issue/${String(i + 1).padStart(2, '0')}.webp?v=${VERSION}`,
 }));
 
 export function samplePage(number: number): SamplePage {
@@ -60,5 +66,5 @@ export function sampleSpreads(): SamplePage[][] {
 /** The same issue in each style: its cover and three inner pages. */
 export const STYLE_PAGES = ['cover', 'tastes', 'numbers', 'rules'] as const;
 export function stylePage(style: string, page: (typeof STYLE_PAGES)[number]): string {
-  return `/coverme/styles/${style}/${page}.webp`;
+  return `/coverme/styles/${style}/${page}.webp?v=${VERSION}`;
 }

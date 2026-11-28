@@ -20,6 +20,13 @@ export const glossyBrand: BrandDefinition = {
   VoiceStudio: GlossyVoiceStudio,
   chrome: { header: 'border-b-2 border-black bg-white', footer: 'border-t-2 border-black bg-white' },
   cta: 'Собрать журнал',
+  nav: [
+    { label: 'Пример номера', anchor: 'issue' },
+    { label: 'Как это работает', anchor: 'how' },
+    { label: 'Стили', anchor: 'styles' },
+    { label: 'Цены', anchor: 'prices' },
+    { label: 'Вопросы', anchor: 'faq' },
+  ],
   copy: {
     subjectLabel: 'Кто будет героем номера',
     subjectPlaceholder: 'Айгерим',
