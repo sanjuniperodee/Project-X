@@ -1,6 +1,7 @@
 import { luminance } from '../domain/color';
 import { A4, BLEED, mm, type PhotoRef } from '../domain/document';
-import { aura, figure, hasFigure, label, lockup, rng, sprinkle } from './glossy-decor';
+import { aura, countLockup, figure, hasFigure, label, lockup, rng, sprinkle } from './glossy-decor';
+import { plural } from './glossy-kit';
 import { BOTTOM, CONTENT, folio, GUTTER, MARGIN, TOP, type Issue, type Styles } from './glossy-kit';
 import { tasteObject, type Taste } from './glossy-objects';
 import type { Composer } from './template';
@@ -69,8 +70,9 @@ export function numbersCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, 
   const page = c.addPage('numbers', A4, t.dark);
   const flat = t.dark === t.accent;
   const hot = flat ? t.darkAccent : t.accent;
-  const used = lockup(c, s, page, 'Цифры', 'и факты', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { color: t.onDark, scriptColor: hot, maxSize: 96 });
-  const sub = subtitle(c, s, page, r.title, TOP + used + mm(1), t.onDark);
+  // «TOP 6 фактов о тебе»: the count of the facts on the page, the hero addressed directly.
+  const used = countLockup(c, s, page, 'Top', String(facts.length), [plural(facts.length, ['факт', 'факта', 'фактов']), 'о тебе'], { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(60) }, { color: t.onDark, countColor: hot, size: 92 });
+  const sub = subtitle(c, s, page, r.title, TOP + used + mm(2), t.onDark, CONTENT.w * 0.5);
   const top = TOP + used + sub + mm(8);
   aura(page, A4.w / 2, A4.h * 0.66, mm(118), hot, flat ? 0.3 : 0.55);
   const col = mm(47);

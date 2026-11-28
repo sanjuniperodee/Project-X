@@ -279,6 +279,20 @@ export function lockup(
 ): number {
   const t = s.t;
   const maxSize = options.maxSize ?? 104;
+  if (t.lockup === 'italic') {
+    // Both words in the italic Didone: the first in ink, the second lower and in the issue's colour.
+    const style: TextStyle = { font: t.fonts.displayItalic, size: maxSize, leading: 0.92, color: options.color ?? t.ink, uppercase: true, align: options.align ?? 'left' };
+    c.fit(page, big, style, { ...box, h: maxSize * 1.05 }, { minSize: 40, maxLines: 1 });
+    const set = page.elements.at(-1);
+    const line = set?.type === 'text' ? set.lines[0] : undefined;
+    const size = line?.style.size ?? maxSize;
+    const width = line?.width ?? box.w;
+    const left = options.align === 'center' ? box.x + (box.w - width) / 2 : box.x;
+    const second = size * 0.82;
+    const sw = Math.max(width, mm(80));
+    c.fit(page, script, { font: t.fonts.displayItalic, size: second, leading: 1, color: options.scriptColor ?? t.accent }, { x: Math.min(left + width * 0.22, box.x + box.w - sw), y: box.y + size * 0.7, w: sw, h: second * 1.2 }, { minSize: 24, maxLines: 1 });
+    return size * 0.7 + second * 1.12;
+  }
   const style: TextStyle = { font: t.fonts.display, size: maxSize, leading: 0.92, color: options.color ?? t.ink, uppercase: true, tracking: t.headlineTracking, align: options.align ?? 'left' };
   const used = c.fit(page, big, style, { ...box, h: maxSize * 1.05 }, { minSize: 40, maxLines: 1 });
   const set = page.elements.at(-1);
@@ -292,6 +306,47 @@ export function lockup(
   const drop = size * (t.fonts.script.startsWith('caveat') ? 0.8 : 0.52);
   scriptWord(c, s, page, script, { x: Math.min(left + width * 0.3, box.x + box.w - sw), y: box.y + drop, w: sw, h: scriptSize * 1.25 }, { color: options.scriptColor ?? t.accent, angle: -6, size: scriptSize, align: 'left' });
   return Math.max(used, drop + scriptSize * 1.2);
+}
+
+/**
+ * «TOP 6 фактов о тебе»: a word in the italic display face, a huge numeral in the issue's colour
+ * hanging off its lower right, a caption in small italic capitals under the word and two hearts
+ * beside it. Returns the height taken from the top of `box`.
+ */
+export function countLockup(
+  c: Composer,
+  s: Styles,
+  page: Page,
+  word: string,
+  count: string,
+  caption: [string, string],
+  box: Box,
+  options: { color?: string; countColor?: string; size?: number } = {},
+): number {
+  const t = s.t;
+  const size = options.size ?? 100;
+  const ink = options.color ?? t.ink;
+  const hot = options.countColor ?? t.accent;
+  const italic = t.fonts.displayItalic;
+  c.fit(page, word, { font: italic, size, leading: 0.92, color: ink, uppercase: true }, { ...box, h: size * 1.05 }, { minSize: size * 0.6, maxLines: 1 });
+  const set = page.elements.at(-1);
+  const wordW = (set?.type === 'text' ? set.lines[0]?.width : undefined) ?? size * 2;
+  const big = size * 1.7;
+  const nx = box.x + wordW * 0.74;
+  c.fit(page, count, { font: italic, size: big, leading: 0.9, color: hot }, { x: nx, y: box.y + size * 0.36, w: big * 1.3, h: big }, { minSize: big * 0.7, maxLines: 1 });
+  // The caption in two centred lines under the numeral; the hearts beside it, under the word.
+  const capFont = italic.startsWith('bodoni') || italic.startsWith('playfair') ? 'cormorant-600-italic' : italic;
+  const capSize = size * 0.2;
+  const numberW = c.metrics.width(italic, count, big);
+  const cx = nx + numberW * 0.42;
+  const cw = Math.max(numberW * 1.6, size * 1.5);
+  const capTop = box.y + size * 0.36 + big * 0.84;
+  caption.forEach((text, i) => {
+    c.fit(page, text, { font: capFont, size: capSize, leading: 1, color: ink, uppercase: true, tracking: 1.2, align: 'center' }, { x: cx - cw / 2, y: capTop + i * capSize * 1.1, w: cw, h: capSize * 1.2 }, { minSize: capSize * 0.7, maxLines: 1 });
+  });
+  sticker(page, 'heart', box.x + size * 0.3, box.y + size * 1.36, size * 0.46, hot, { angle: -10 });
+  sticker(page, 'heart', box.x + size * 0.86, box.y + size * 1.2, size * 0.27, hot, { angle: 14 });
+  return size * 0.36 + big * 0.84 + capSize * 2.5;
 }
 
 /**

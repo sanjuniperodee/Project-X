@@ -68,6 +68,11 @@ export interface GlossyTheme {
   quotes: 'poster' | 'editorial';
   /** Articles open with a drop cap. */
   dropCap: boolean;
+  /**
+   * Title lockups of the collage pages: a script word across an upright one, or the fashion
+   * monthly's own — both words in the italic Didone, the second in the issue's colour.
+   */
+  lockup: 'script' | 'italic';
   /** Single portraits on text pages: rectangles, or circles for the tender style. */
   portraitShape: 'rect' | 'circle';
   cover: 'classic' | 'tabloid' | 'airy' | 'noir';
@@ -117,6 +122,7 @@ const VOGUE: GlossyTheme = {
   kickerColor: 'ink',
   quotes: 'editorial',
   dropCap: true,
+  lockup: 'italic',
   portraitShape: 'rect',
   cover: 'classic',
   decor: { motif: 'kiss', tape: '#e3d6c1', print: '#ffffff' },
@@ -161,6 +167,7 @@ const TABLOID: GlossyTheme = {
   kicker: 'bar',
   kickerColor: 'accent',
   quotes: 'poster',
+  lockup: 'script',
   dropCap: false,
   portraitShape: 'rect',
   cover: 'tabloid',
@@ -206,6 +213,7 @@ const TENDER: GlossyTheme = {
   kicker: 'text',
   kickerColor: 'accent',
   quotes: 'poster',
+  lockup: 'script',
   dropCap: true,
   portraitShape: 'circle',
   cover: 'airy',
@@ -251,6 +259,7 @@ const NOIR: GlossyTheme = {
   kicker: 'text',
   kickerColor: 'accent',
   quotes: 'poster',
+  lockup: 'script',
   dropCap: true,
   portraitShape: 'rect',
   cover: 'noir',
