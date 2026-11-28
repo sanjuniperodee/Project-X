@@ -50,9 +50,9 @@ function Check() {
 
 function SectionHead({ title, children, className }: { title: string; children?: React.ReactNode; className?: string }) {
   return (
-    <div className={cn('grid gap-6 lg:grid-cols-12', className)}>
-      <h2 className="font-display text-[clamp(2.5rem,5.2vw,4.5rem)] leading-[0.95] font-black tracking-tight lg:col-span-7">{title}</h2>
-      {children && <p className="max-w-[46ch] self-end text-lg leading-relaxed text-muted lg:col-span-4 lg:col-start-9">{children}</p>}
+    <div className={cn('grid gap-3 sm:gap-6 lg:grid-cols-12', className)}>
+      <h2 className="font-display text-[clamp(2rem,5.2vw,4.5rem)] leading-[0.95] font-black tracking-tight lg:col-span-7">{title}</h2>
+      {children && <p className="max-w-[46ch] self-end leading-relaxed text-muted sm:text-lg lg:col-span-4 lg:col-start-9">{children}</p>}
     </div>
   );
 }
@@ -150,6 +150,39 @@ export function GlossyLanding({ product, href }: LandingProps) {
         </Container>
       </section>
 
+      {/* How it works + the deadline: right after the promise, so the path is clear before the details */}
+      <section id="how" className="scroll-mt-4 border-b-2 border-black">
+        <Container wide className="py-10 lg:py-24">
+          <SectionHead title="От анкеты до журнала в руках">Четыре шага. От вас нужны только ответы и фотографии с телефона.</SectionHead>
+          <ol className="mt-8 grid gap-px bg-black sm:grid-cols-2 lg:mt-12 lg:grid-cols-4">
+            {STEPS.map((step, i) => (
+              <li key={step.title} className="bg-white p-4 sm:p-8 sm:pb-9">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="font-display text-4xl leading-none font-black italic sm:text-6xl">{i + 1}</span>
+                  <span className="text-sm font-semibold text-glossy-fuchsia">{i === 3 ? `${product.productionDays} дней` : step.time}</span>
+                </div>
+                <h3 className="mt-3 text-lg font-semibold sm:mt-6 sm:text-xl">{step.title}</h3>
+                <p className="mt-1 text-[15px] leading-relaxed text-muted sm:mt-2 sm:text-base">{step.text}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-6 grid gap-4 lg:mt-10 lg:grid-cols-2 lg:gap-6">
+            <Deadline productionDays={product.productionDays} expressDays={expressDays} expressPrice={express?.unitPrice} />
+            <div className="flex flex-col justify-between gap-6 bg-black p-6 text-white sm:p-8">
+              <div>
+                <p className="text-sm font-semibold tracking-[0.12em] text-glossy-fuchsia uppercase">Не хочется печатать?</p>
+                <h3 className="mt-4 font-display text-3xl leading-tight font-black sm:text-4xl">Расскажите голосом</h3>
+                <p className="mt-3 max-w-[48ch] leading-relaxed text-white/75">
+                  Голосовой редактор задаёт вопросы вслух, как в интервью. Вы отвечаете и видите, как ответы встают на
+                  страницы будущего номера. Фото добавляете по ходу разговора.
+                </p>
+              </div>
+              <p className="text-sm text-white/60">Режим открывается сразу после оформления заказа — рядом с обычной анкетой.</p>
+            </div>
+          </div>
+        </Container>
+      </section>
+
       {/* Which style for whom: right under the hero, where the style is picked */}
       <section id="styles" className="scroll-mt-4 border-b-2 border-black">
         <Container wide className="py-10 lg:py-16">
@@ -218,61 +251,31 @@ export function GlossyLanding({ product, href }: LandingProps) {
         </Container>
       </section>
 
-      {/* How it works + the deadline */}
-      <section id="how" className="scroll-mt-4 border-b-2 border-black">
-        <Container wide className="py-16 lg:py-24">
-          <SectionHead title="От анкеты до журнала в руках">Четыре шага. От вас нужны только ответы и фотографии с телефона.</SectionHead>
-          <ol className="mt-12 grid gap-px bg-black sm:grid-cols-2 lg:grid-cols-4">
-            {STEPS.map((step, i) => (
-              <li key={step.title} className="bg-white p-6 pb-9 sm:p-8">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="font-display text-6xl leading-none font-black italic">{i + 1}</span>
-                  <span className="text-sm font-semibold text-glossy-fuchsia">{i === 3 ? `${product.productionDays} дней` : step.time}</span>
-                </div>
-                <h3 className="mt-6 text-xl font-semibold">{step.title}</h3>
-                <p className="mt-2 leading-relaxed text-muted">{step.text}</p>
-              </li>
-            ))}
-          </ol>
-          <div className="mt-10 grid gap-6 lg:grid-cols-2">
-            <Deadline productionDays={product.productionDays} expressDays={expressDays} expressPrice={express?.unitPrice} />
-            <div className="flex flex-col justify-between gap-6 bg-black p-6 text-white sm:p-8">
-              <div>
-                <p className="text-sm font-semibold tracking-[0.12em] text-glossy-fuchsia uppercase">Не хочется печатать?</p>
-                <h3 className="mt-4 font-display text-3xl leading-tight font-black sm:text-4xl">Расскажите голосом</h3>
-                <p className="mt-3 max-w-[48ch] leading-relaxed text-white/75">
-                  Голосовой редактор задаёт вопросы вслух, как в интервью. Вы отвечаете и видите, как ответы встают на
-                  страницы будущего номера. Фото добавляете по ходу разговора.
-                </p>
-              </div>
-              <p className="text-sm text-white/60">Режим открывается сразу после оформления заказа — рядом с обычной анкетой.</p>
-            </div>
+      {/* Answers → pages: a row of pages to swipe through, short captions */}
+      <section id="rubrics" className="scroll-mt-4 overflow-hidden border-b-2 border-black">
+        <Container wide className="py-10 lg:py-20">
+          <div className="flex items-end justify-between gap-4">
+            <h2 className="font-display text-[clamp(1.75rem,4vw,3.25rem)] leading-[0.98] font-black tracking-tight">Каждый ответ становится страницей</h2>
+            <span aria-hidden className="hidden shrink-0 pb-1 text-sm text-muted sm:block">листайте →</span>
           </div>
-        </Container>
-      </section>
-
-      {/* Answers → pages */}
-      <section id="rubrics" className="scroll-mt-4 border-b-2 border-black">
-        <Container wide className="py-16 lg:py-24">
-          <SectionHead title="Каждый ответ становится страницей">
-            Нет ответа — нет пустой рубрики: номер собирается из того, что вы рассказали. Вот что получается из обычных ответов.
-          </SectionHead>
-          <ol className="mt-14 grid gap-x-12 md:grid-cols-2">
+          <ol
+            aria-label="Рубрики номера"
+            className="-mx-4 mt-6 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:-mx-10 lg:mt-10 lg:gap-6 lg:px-10 [&::-webkit-scrollbar]:hidden"
+          >
             {RUBRICS.map((rubric) => (
-              <li key={rubric.title} className="flex gap-5 border-t-2 border-black py-6 sm:gap-7">
-                <Page number={rubric.page} alt={`Страница «${rubric.title}» из примера номера`} sizes="160px" className="w-28 shrink-0 self-start shadow-[0_12px_26px_-14px_rgba(0,0,0,0.6)] sm:w-36" />
-                <div className="min-w-0">
-                  <h3 className="font-display text-2xl leading-tight font-black sm:text-3xl">{rubric.title}</h3>
-                  <p className="mt-3 leading-snug">
-                    <span className="font-semibold text-glossy-fuchsia">Вы пишете:</span> {rubric.answer}
-                  </p>
-                  <p className="mt-1.5 leading-snug text-muted">
-                    <span className="font-semibold text-black">В журнале:</span> {rubric.result}
-                  </p>
-                </div>
+              <li key={rubric.title} className="w-[62%] shrink-0 snap-start sm:w-[34%] lg:w-[19%]">
+                <Page number={rubric.page} alt={`Страница «${rubric.title}» из примера номера`} sizes="(min-width: 1024px) 260px, 62vw" className="w-full shadow-[0_12px_26px_-14px_rgba(0,0,0,0.6)]" />
+                <h3 className="mt-3 font-display text-xl leading-tight font-black">{rubric.title}</h3>
+                <p className="mt-1 text-sm leading-snug">
+                  <span className="font-semibold text-glossy-fuchsia">Вы пишете:</span> {rubric.answer}
+                </p>
+                <p className="mt-1 text-sm leading-snug text-muted">
+                  <span className="font-semibold text-black">В журнале:</span> {rubric.result}
+                </p>
               </li>
             ))}
           </ol>
+          <p aria-hidden className="mt-1 text-sm text-muted sm:hidden">← листайте →</p>
         </Container>
       </section>
 
