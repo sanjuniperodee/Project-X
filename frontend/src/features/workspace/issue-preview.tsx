@@ -21,6 +21,7 @@ export function IssuePreview({
   project,
   after,
   demoAvailable = true,
+  demoBlocker = null,
 }: {
   editKey: string;
   project: ProjectView;
@@ -28,6 +29,8 @@ export function IssuePreview({
   after?: ReactNode;
   /** The product has demo questions: before the deposit the preview is a demo; otherwise it waits for the deposit. */
   demoAvailable?: boolean;
+  /** What the demo still needs before it is worth building (the cover portrait); null when it is ready. */
+  demoBlocker?: string | null;
 }) {
   const [preview, setPreview] = useState<ProjectPreview | null>(null);
   const [basis, setBasis] = useState<string | null>(null);
@@ -87,6 +90,7 @@ export function IssuePreview({
         loading={loading}
         error={error}
         onBuild={() => void load()}
+        blocker={demoBlocker}
         after={after}
       />
     );
@@ -158,8 +162,10 @@ function DemoResult({
   loading,
   error,
   onBuild,
+  blocker,
   after,
 }: {
+  blocker: string | null;
   noun: string;
   productId: ProductId;
   preview: ProjectPreview | null;
@@ -181,8 +187,9 @@ function DemoResult({
             ? 'Обложка и первые страницы — из ваших ответов, в выбранном стиле. Покрутите журнал и полистайте.'
             : 'Обложка с вашим фото, досье и интервью — из того, что вы ответили выше. Это займёт несколько секунд.'}
         </p>
+        {blocker && <p className="mt-4 font-medium text-danger">{blocker}</p>}
         {(!preview || outdated) && (
-          <Button size="lg" className="mt-5 w-full sm:w-auto" loading={loading} onClick={onBuild}>
+          <Button size="lg" className="mt-5 w-full sm:w-auto" loading={loading} disabled={Boolean(blocker)} onClick={onBuild}>
             {preview ? 'Пересобрать с новыми ответами' : `Собрать мой ${noun === 'номера' ? 'номер' : noun === 'книги' ? 'книгу' : 'игру'}`}
           </Button>
         )}

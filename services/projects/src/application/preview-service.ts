@@ -90,6 +90,8 @@ export class PreviewService {
  */
 const DEMO_PAGES = 5;
 const DEMO_KINDS = ['cover', 'dossier', 'words', 'article', 'quote', 'spread', 'tastes'];
+/** With little material the issue is mostly placeholders: fill the demo with real pages of the issue instead. */
+const DEMO_FILL = ['back', 'letter', 'contents'];
 
 function demoPages(pages: ProjectPreview['pages']): ProjectPreview['pages'] {
   const picked = new Set<ProjectPreview['pages'][number]>();
@@ -101,8 +103,12 @@ function demoPages(pages: ProjectPreview['pages']): ProjectPreview['pages'] {
       if (page.kind === kind && same < (kind === 'article' ? 2 : 1)) picked.add(page);
     }
   }
+  for (const kind of DEMO_FILL) {
+    const page = pages.find((p) => p.kind === kind && !picked.has(p));
+    if (page && picked.size < DEMO_PAGES) picked.add(page);
+  }
   const chosen = pages.filter((p) => picked.has(p));
-  return chosen.length ? chosen : pages.slice(0, DEMO_PAGES);
+  return chosen.length ? chosen : pages.filter((p) => p.kind !== 'wishes').slice(0, DEMO_PAGES);
 }
 
 function demoFields(product: Product) {

@@ -125,6 +125,12 @@ export function Workspace({
     return [...withDemo.slice(0, 1), ...withDemo.slice(1).filter(photo), ...withDemo.slice(1).filter((s) => !photo(s))];
   }, [steps]);
   const demoQuestions = demoSteps.reduce((n, s) => n + s.fields.length, 0);
+  // The demo is only as good as its cover: build it once the portrait is in.
+  const demoPhoto = demoSteps.flatMap((s) => s.fields.filter((f) => f.type === 'photos').map((f) => ({ step: s.id, field: f })))[0];
+  const demoBlocker =
+    demoPhoto && !isAnswered(demoPhoto.field, project.answers[demoPhoto.step]?.[demoPhoto.field.id])
+      ? 'Добавьте портрет выше — без него обложка будет без фото.'
+      : null;
   const checkout = useCheckout(editKey);
   // Demo forms hold part of a step: merge into the latest saved answers so the rest of the step is kept.
   const latest = useRef(project);
@@ -468,6 +474,7 @@ export function Workspace({
                 <IssuePreview
                   editKey={editKey}
                   project={project}
+                  demoBlocker={demoBlocker}
                   after={
                     // One way on from the demo: the deposit. The full questionnaire opens right after it.
                     <div>
