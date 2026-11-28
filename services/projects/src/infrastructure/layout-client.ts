@@ -2,7 +2,7 @@ import { LayoutPage, z, type LayoutPreviewPagesRequest } from '@px/contracts';
 import { ServiceClient } from '@px/service-kit';
 import type { LayoutPreviewGateway } from '../application/preview-service';
 
-const PreviewPages = z.object({ pages: z.array(LayoutPage), warnings: z.array(z.string()) });
+const PreviewPages = z.object({ pages: z.array(LayoutPage), warnings: z.array(z.string()), fillerPages: z.number().int().nonnegative().default(0) });
 
 export class HttpLayoutGateway implements LayoutPreviewGateway {
   private readonly client: ServiceClient;

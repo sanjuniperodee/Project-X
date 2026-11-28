@@ -1,5 +1,5 @@
 import { isEditable, templateDraft, type LayoutPreviewPagesRequest, type ProjectPreview } from '@px/contracts';
-import { AppError } from '@px/service-kit';
+import { AppError, type Logger } from '@px/service-kit';
 import type { ProjectService } from './project-service';
 import type { CatalogGateway } from './ports';
 
@@ -26,7 +26,30 @@ export class PreviewService {
     private readonly projects: ProjectService,
     private readonly catalog: CatalogGateway,
     private readonly layout: LayoutPreviewGateway,
+    private readonly log?: Logger,
   ) {}
+
+  /**
+   * Minimum content before the submit: the issue must not need filler pages (Cover Me: the guests' wishes).
+   * The layout itself counts them on the current answers, so the rule follows the template and the format.
+   * If the layout service is down the submit goes through — an outage must not block an order.
+   */
+  async assertEnoughMaterial(editKey: string): Promise<void> {
+    let preview: ProjectPreview;
+    try {
+      preview = await this.preview(editKey);
+    } catch (error) {
+      if (error instanceof AppError && error.status < 500) throw error;
+      this.log?.warn({ err: error }, 'preview unavailable, submit not checked for filler pages');
+      return;
+    }
+    if (preview.fillerPages === 0) return;
+    const hints = preview.warnings.filter((w) => !/^Не хватает материалов/.test(w)).slice(0, 4);
+    throw AppError.conflict(
+      `Пока материала не хватает на ${preview.fillerPages} ${pages(preview.fillerPages)} — без этого в номере останутся пустые страницы. ` +
+        (hints.length ? `Добавьте: ${hints.map((h) => h.replace(/\.$/, '')).join('; ')}.` : 'Добавьте фото и ответы в анкету.'),
+    );
+  }
 
   async preview(editKey: string): Promise<ProjectPreview> {
     const project = await this.projects.view(editKey);
@@ -47,4 +70,12 @@ export class PreviewService {
     if (this.cache.size > 500) this.cache.delete(this.cache.keys().next().value!);
     return preview;
   }
+}
+
+function pages(n: number) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return 'страницу';
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'страницы';
+  return 'страниц';
 }

@@ -36,6 +36,9 @@ export interface RenderedLayout {
 }
 
 /** Use cases of the layout service: typeset a project, render the PDF and previews, publish the result. */
+/** Page kinds that only fill a fixed page count when the customer's material is not enough. */
+export const FILLER_KINDS = new Set(['wishes']);
+
 export class LayoutService {
   constructor(private readonly deps: LayoutServiceDeps) {}
 
@@ -130,7 +133,7 @@ export class LayoutService {
    * Page previews of the current answers for the customer before the submit: same templates, a draft made from
    * the answers. Only SVG pages go to media (under random names); no PDF is kept, no layout version, no events.
    */
-  async previewPages(product: Product, source: LayoutSource, draft: Draft): Promise<{ pages: LayoutPage[]; warnings: string[] }> {
+  async previewPages(product: Product, source: LayoutSource, draft: Draft): Promise<{ pages: LayoutPage[]; warnings: string[]; fillerPages: number }> {
     const rendered = await this.render(product, source, draft);
     try {
       const base = `preview_${randomBytes(9).toString('base64url').replace(/[^A-Za-z0-9]/g, 'x')}`;
@@ -141,7 +144,9 @@ export class LayoutService {
         const previewUrl = await this.deps.media.put(`${base}_p${String(number).padStart(3, '0')}.svg`, Buffer.from(svg), 'image/svg+xml');
         pages.push({ number, kind: page.kind, widthMm: toMm(page.size.w), heightMm: toMm(page.size.h), previewUrl });
       }
-      return { pages, warnings: rendered.warnings };
+      // Pages a template had to give to filler (Cover Me: the guests' wishes) because the material ran out.
+      const fillerPages = pages.filter((page) => FILLER_KINDS.has(page.kind)).length;
+      return { pages, warnings: rendered.warnings, fillerPages };
     } finally {
       await rm(rendered.workdir, { recursive: true, force: true });
     }

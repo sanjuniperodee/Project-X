@@ -42,6 +42,7 @@ const bus = new InMemoryEventBus();
 const database = createDatabase(DATABASE_URL);
 let app: Awaited<ReturnType<typeof buildProjectsApp>>;
 const renders: LayoutPreviewPagesRequest[] = [];
+let fillerPages = 0;
 
 beforeAll(async () => {
   await database.db.execute(sql`drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public;`);
@@ -72,7 +73,11 @@ beforeAll(async () => {
     layout: {
       previewPages: async (request: LayoutPreviewPagesRequest) => {
         renders.push(request);
-        return { pages: [{ number: 1, kind: 'cover', widthMm: 210, heightMm: 297, previewUrl: '/api/media/files/preview_x_p001.svg' }], warnings: [] };
+        return {
+          pages: [{ number: 1, kind: 'cover', widthMm: 210, heightMm: 297, previewUrl: '/api/media/files/preview_x_p001.svg' }],
+          warnings: fillerPages ? ['Не хватает материалов на 3 страницы', 'Нет фото для разворотов «Фотосессии»: добавьте 6–10 фото'] : [],
+          fillerPages,
+        };
       },
     },
     logLevel: 'warn',
@@ -123,6 +128,17 @@ it('shows the issue from the current answers between the deposit and the submit'
   await http('POST', `/projects/${editKey}/preview`);
   expect(renders).toHaveLength(2);
   expect(renders[1]!.draft.sections[0]!.body).toBe('Name: Айгерим Сапарова');
+
+  // Minimum content: while the layout still needs filler pages the materials cannot be sent.
+  fillerPages = 3;
+  await http('PUT', `/projects/${editKey}/steps/hero`, { answers: { name: 'Айгерим Сапарова-Ким' } });
+  const blocked = await http('POST', `/projects/${editKey}/submit`);
+  expect(blocked.statusCode).toBe(409);
+  expect(blocked.json().error.message).toBe(
+    'Пока материала не хватает на 3 страницы — без этого в номере останутся пустые страницы. Добавьте: Нет фото для разворотов «Фотосессии»: добавьте 6–10 фото.',
+  );
+  fillerPages = 0;
+  await http('PUT', `/projects/${editKey}/steps/hero`, { answers: { name: 'Айгерим Сапарова' } });
 
   await http('POST', `/projects/${editKey}/submit`);
   const late = await http('POST', `/projects/${editKey}/preview`);

@@ -64,6 +64,8 @@ export interface ProjectServiceDeps {
   issueUrl: (project: { productId: ProductId; inviteKey: string }) => string;
   /** Automatic revision rounds before a project goes to a designer. */
   revisionsLimit: number;
+  /** Extra check before the submit (minimum material, see PreviewService); throws to refuse. */
+  beforeSubmit?: (editKey: string) => Promise<void>;
 }
 
 const PAYMENT_TITLES: Record<PaymentKind, string> = { deposit: 'Предоплата', balance: 'Оплата остатка' };
@@ -143,6 +145,7 @@ export class ProjectService {
     const project = await this.requireByEditKey(editKey);
     const product = await this.deps.catalog.product(project.productId);
     this.assertOwnerStepsComplete(product, project.answers);
+    await this.deps.beforeSubmit?.(editKey);
 
     const submitted = await this.deps.repository.transaction(async (tx) => {
       const locked = await this.lock(tx, { editKey });

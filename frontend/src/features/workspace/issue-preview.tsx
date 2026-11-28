@@ -83,7 +83,14 @@ export function IssuePreview({ editKey, project }: { editKey: string; project: P
       {loading && !preview && <p className="mt-6 text-muted">Собираем страницы из ваших ответов… обычно это несколько секунд.</p>}
       {preview && preview.warnings.length > 0 && (
         <div className="mt-5">
-          <Notice title={`Чтобы ${noun === 'игры' ? 'игра получилась' : noun === 'книги' ? 'книга получилась' : 'номер получился'} насыщеннее`}>
+          <Notice
+            tone={preview.fillerPages > 0 ? 'danger' : 'info'}
+            title={
+              preview.fillerPages > 0
+                ? `Отправить пока нельзя: не хватает материала на ${preview.fillerPages} стр. — иначе останутся пустые страницы`
+                : `Чтобы ${noun === 'игры' ? 'игра получилась' : noun === 'книги' ? 'книга получилась' : 'номер получился'} насыщеннее`
+            }
+          >
             <ul className="list-disc space-y-1 pl-5">
               {preview.warnings.map((w) => (
                 <li key={w}>{w}</li>

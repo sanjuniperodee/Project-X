@@ -41,7 +41,9 @@ export async function buildProjectsApp(deps: ProjectsAppDeps) {
   /** The brand's site, without a trailing slash. */
   const siteOf = (productId: ProductId) =>
     (deps.productUrls?.[productId] ?? new URL(`/${productId}`, deps.frontendUrl).toString()).replace(/\/$/, '');
+  let previews: PreviewService | null = null;
   const projects = new ProjectService({
+    beforeSubmit: deps.layout ? (editKey) => previews!.assertEnoughMaterial(editKey) : undefined,
     repository: new DrizzleProjectRepository(deps.db),
     queries: new DrizzleBackOfficeQueries(deps.db),
     catalog: deps.catalog,
@@ -56,7 +58,10 @@ export async function buildProjectsApp(deps: ProjectsAppDeps) {
   service.addReadinessCheck({ name: 'nats', check: () => bus.ping() });
 
   registerOwnerRoutes(service.app, projects);
-  if (deps.layout) registerPreviewRoutes(service.app, new PreviewService(projects, deps.catalog, deps.layout));
+  if (deps.layout) {
+    previews = new PreviewService(projects, deps.catalog, deps.layout, service.app.log as unknown as Logger);
+    registerPreviewRoutes(service.app, previews);
+  }
   registerInviteRoutes(service.app, projects);
   registerAdminRoutes(service.app, projects);
   registerInternalRoutes(service.app, projects);
