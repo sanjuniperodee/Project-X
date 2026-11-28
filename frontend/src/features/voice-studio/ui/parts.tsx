@@ -96,37 +96,10 @@ export function Caption({ phase, assistant, user, typedOnly }: { phase: VoicePha
           </span>
         ))}
       </p>
-      <p className={cn('min-h-6 max-w-xl text-[15px] leading-snug text-balance', user?.final ? 'text-muted' : 'text-ink/85')}>{user?.text}</p>
+      <p data-flight-source className={cn('min-h-6 max-w-xl text-[15px] leading-snug text-balance', user?.final ? 'text-muted' : 'text-ink/85')}>
+        {user?.text}
+      </p>
     </div>
-  );
-}
-
-export interface Fact {
-  id: number;
-  label: string;
-  value: string;
-}
-
-/** What is already in the issue: the newest fact on top, older ones fading out. */
-export function Facts({ facts, answered, total }: { facts: Fact[]; answered: number; total: number }) {
-  return (
-    <aside aria-label="Что уже записано" className="flex w-full flex-col gap-4">
-      <div>
-        <p className="text-sm text-muted">Записано</p>
-        <p className="font-display text-4xl leading-none tabular-nums">
-          {answered}
-          <span className="text-xl text-muted"> из {total}</span>
-        </p>
-      </div>
-      <ul className="flex flex-col gap-3">
-        {facts.slice(0, 6).map((fact, i) => (
-          <li key={fact.id} className="voice-fact border-l-2 pl-3" style={{ opacity: 1 - i * 0.15, borderColor: i === 0 ? 'var(--c-accent)' : 'var(--c-line)' }}>
-            <p className="text-xs text-muted">{fact.label}</p>
-            <p className="line-clamp-2 text-[15px] leading-snug">{fact.value}</p>
-          </li>
-        ))}
-      </ul>
-    </aside>
   );
 }
 

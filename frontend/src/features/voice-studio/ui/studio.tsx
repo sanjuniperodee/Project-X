@@ -3,11 +3,11 @@
 import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
-  display,
   formatTenge,
   interviewFields,
   interviewProgress,
   isAnswered,
+  setAnswer,
   type Answers,
   type InterviewField,
   type MediaRef,
@@ -26,8 +26,13 @@ import { ElevenLabsSession } from '../session/elevenlabs';
 import { StudioSounds } from '../session/sounds';
 import { createToolHandlers } from '../session/tools';
 import type { StudioStore, VoiceEvents, VoicePhase, VoiceSession } from '../session/types';
+import { Assembly } from './assembly';
+import { DEFAULT_ISSUE_THEME, type VoiceStudioExtras } from './extras';
+import { FlightLayer, type Flight } from './flights';
 import { IssueViewer, toSpreads } from './issue-viewer';
-import { Caption, Facts, Icon, PillButton, RoundButton, type Fact } from './parts';
+import { answerText, IssueStrip, LiveIssue, rubricsOf } from './live-issue';
+import { choiceField, offeredChoice, OptionDeck, type OfferedChoice } from './option-deck';
+import { Caption, Icon, PillButton, RoundButton } from './parts';
 import { PhotoPanel } from './photo-panel';
 
 /**
@@ -77,9 +82,11 @@ export interface VoiceStudioProps {
   returnedFrom: PaymentKind | null;
   /** A brand widget fed by the live answers (Cover Me draws the cover as it fills in). */
   preview?: ReactNode;
+  /** The brand's look of the live issue page and pictures of the variants it offers. */
+  extras?: VoiceStudioExtras;
 }
 
-export function VoiceStudio({ editKey, initialProject, product, workspaceHref, returnedFrom, preview }: VoiceStudioProps) {
+export function VoiceStudio({ editKey, initialProject, product, workspaceHref, returnedFrom, preview, extras }: VoiceStudioProps) {
   const [project, setProjectState] = useState(initialProject);
   const projectRef = useRef(initialProject);
   const setProject = useCallback((next: ProjectView) => {
@@ -93,7 +100,19 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [assistant, setAssistant] = useState('');
   const [user, setUser] = useState<{ text: string; final: boolean } | null>(null);
-  const [facts, setFacts] = useState<Fact[]>(() => knownFacts(product, initialProject.answers));
+  /** The rubric (step) the live issue shows: where the last answer went or the next one will. */
+  const [activeStep, setActiveStep] = useState(() => firstOpenStep(product, initialProject.answers));
+  const [flights, setFlights] = useState<Flight[]>([]);
+  const [landed, setLanded] = useState<Record<string, number>>({});
+  const [lastLanded, setLastLanded] = useState<{ text: string; n: number }>({
+    text: '',
+    n: 0,
+  });
+  /** Variants the editor is offering right now, and the one just picked. */
+  const [offer, setOffer] = useState<OfferedChoice | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const offerRef = useRef<OfferedChoice | null>(null);
+  const chosenAt = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -112,7 +131,7 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
   const sessionRef = useRef<VoiceSession | null>(null);
   const [sounds] = useState(() => new StudioSounds());
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const factId = useRef(1000);
+  const flightId = useRef(1);
   /** What happens once the assistant has said its last line. */
   const afterSpeech = useRef<'finish' | 'changes' | null>(null);
 
@@ -120,8 +139,55 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
   const progress = interviewProgress(product, project.answers);
   const talking = phase !== 'idle';
 
-  const pushFact = useCallback((label: string, value: string) => {
-    setFacts((current) => [{ id: factId.current++, label, value }, ...current].slice(0, 8));
+  const showOffer = useCallback((next: OfferedChoice | null) => {
+    offerRef.current = next;
+    setOffer(next);
+  }, []);
+
+  /** A saved step: its new answers take off towards their slots in the live issue. */
+  const launch = useCallback(
+    (stepId: string, before: Answers[string] | undefined, after: Answers[string] | undefined) => {
+      const changed = interviewFields(product).filter(
+        (f) => f.step.id === stepId && f.field.type !== 'photos' && JSON.stringify(before?.[f.field.id]) !== JSON.stringify(after?.[f.field.id]) && isAnswered(f.field, after?.[f.field.id]),
+      );
+      setActiveStep(stepId);
+      const current = offerRef.current;
+      const picked = current ? changed.find((f) => f.path === current.path) : undefined;
+      const value = picked ? after?.[picked.field.id] : undefined;
+      if (picked && typeof value === 'string') {
+        // The chosen variant flares, the others step back, then the deck goes.
+        setChosen(value);
+        chosenAt.current = Date.now();
+        setTimeout(() => {
+          if (offerRef.current === current) {
+            showOffer(null);
+            setChosen(null);
+          }
+        }, 1900);
+      }
+      if (changed.length === 0) return;
+      setFlights((list) => [
+        ...list,
+        ...changed.map((f, i) => ({
+          id: flightId.current++,
+          path: f.path,
+          label: f.field.label,
+          text: answerText(f, after?.[f.field.id]),
+          from: picked === f && typeof value === 'string' ? `[data-option="${CSS.escape(value)}"]` : undefined,
+          delay: i,
+        })),
+      ]);
+    },
+    [product, showOffer],
+  );
+
+  const landFlight = useCallback((flight: Flight) => {
+    setFlights((list) => list.filter((f) => f.id !== flight.id));
+    setLanded((map) => ({
+      ...map,
+      [flight.path]: (map[flight.path] ?? 0) + 1,
+    }));
+    setLastLanded((last) => ({ text: flight.text, n: last.n + 1 }));
   }, []);
 
   const submitNow = useCallback(async () => {
@@ -162,8 +228,9 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
         return run;
       },
       apply: async (change) => {
+        const before = projectRef.current.answers[change.stepId];
         setProject(await browserApi.saveStep(editKey, change.stepId, change.answers));
-        pushFact(change.label, change.value);
+        launch(change.stepId, before, change.answers);
         sounds.saved();
       },
       requestPhotos: (path) => {
@@ -171,22 +238,36 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
         if (!field) return { ok: false, message: `«${path}» — не поле с фотографиями.` };
         setPhotoProblem(null);
         setPhotoTarget(field.path);
-        return { ok: true, message: `Окно для фото «${field.field.label}» открыто на экране. Продолжайте разговор, о добавленных фото сообщат.` };
+        setActiveStep(field.step.id);
+        return {
+          ok: true,
+          message: `Окно для фото «${field.field.label}» открыто на экране. Продолжайте разговор, о добавленных фото сообщат.`,
+        };
       },
       finish: () => {
         const { missing } = interviewProgress(product, projectRef.current.answers);
         if (missing.length > 0) {
-          return { ok: false, message: `Пока не хватает: ${missing.map((f) => `«${f.field.label}» (${f.path})`).join(', ')}.` };
+          return {
+            ok: false,
+            message: `Пока не хватает: ${missing.map((f) => `«${f.field.label}» (${f.path})`).join(', ')}.`,
+          };
         }
         afterSpeech.current = 'finish';
         // Whatever the assistant does next, the studio moves on.
         setTimeout(() => void conclude(), 9000);
-        return { ok: true, message: 'Интервью завершено. Попрощайтесь одной короткой фразой и больше ничего не спрашивайте.' };
+        return {
+          ok: true,
+          message: 'Интервью завершено. Попрощайтесь одной короткой фразой и больше ничего не спрашивайте.',
+        };
       },
       showPage: (number) => {
         const pages = projectRef.current.layout?.pages ?? [];
         const index = toSpreads(pages).findIndex((spread) => spread.some((p) => p.number === number));
-        if (index < 0) return { ok: false, message: `В макете нет страницы ${number}: всего ${pages.length}.` };
+        if (index < 0)
+          return {
+            ok: false,
+            message: `В макете нет страницы ${number}: всего ${pages.length}.`,
+          };
         setPage(index);
         return { ok: true, message: `На экране страница ${number}.` };
       },
@@ -194,16 +275,27 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
         const layout = projectRef.current.layout;
         if (!layout) return { ok: false, message: 'Макета пока нет.' };
         try {
-          setProject(await browserApi.requestLayoutChanges(editKey, { version: layout.version, comment }));
+          setProject(
+            await browserApi.requestLayoutChanges(editKey, {
+              version: layout.version,
+              comment,
+            }),
+          );
         } catch (error) {
-          return { ok: false, message: error instanceof ApiError ? error.message : 'Не получилось отправить правки: нет связи.' };
+          return {
+            ok: false,
+            message: error instanceof ApiError ? error.message : 'Не получилось отправить правки: нет связи.',
+          };
         }
         afterSpeech.current = 'changes';
         setTimeout(() => void conclude(), 9000);
-        return { ok: true, message: 'Правки переданы в редакцию. Скажите, что новая версия появится через пару минут, и попрощайтесь.' };
+        return {
+          ok: true,
+          message: 'Правки переданы в редакцию. Скажите, что новая версия появится через пару минут, и попрощайтесь.',
+        };
       },
     }),
-    [product, editKey, setProject, pushFact, sounds, conclude],
+    [product, editKey, setProject, launch, sounds, conclude],
   );
 
   const startConversation = useCallback(
@@ -226,6 +318,15 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
         onAssistant: (text) => {
           setAssistant(text);
           setUser(null);
+          // A line naming the variants of a choice brings them on screen; a line without them
+          // takes them away (unless a choice was just made and is still playing out).
+          const next = offeredChoice(product, text, Date.now());
+          if (next) {
+            setChosen(null);
+            showOffer(next);
+            const field = choiceField(product, next.path);
+            if (field) setActiveStep(field.step.id);
+          } else if (offerRef.current && Date.now() - chosenAt.current > 1900) showOffer(null);
         },
         onUser: (text, final) => setUser({ text, final }),
         onDeaf: () => {
@@ -273,7 +374,7 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
       setTypedOnly(!session.hears);
       if (!session.hears) setTyping(true);
     },
-    [editKey, store, sounds, conclude],
+    [editKey, store, sounds, conclude, product, showOffer],
   );
 
   const stopConversation = useCallback(async () => {
@@ -282,7 +383,8 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
     sessionRef.current = null;
     setPhase('idle');
     setPhotoTarget(null);
-  }, []);
+    showOffer(null);
+  }, [showOffer]);
 
   // The accent of the brand colours the orb; leaving the page ends the conversation.
   useEffect(() => {
@@ -337,6 +439,7 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
     const images = files.filter((file) => file.type.startsWith('image/') || /\.(heic|heif)$/i.test(file.name));
     if (!target || images.length === 0) return;
     setPhotoTarget(target.path);
+    setActiveStep(target.step.id);
     setPhotoProblem(null);
     setUploading((n) => n + images.length);
     const uploaded: MediaRef[] = [];
@@ -357,10 +460,29 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
         const current = Array.isArray(step[target.field.id]) ? (step[target.field.id] as MediaRef[]) : [];
         const next = [...current, ...uploaded].slice(0, maxOf(target));
         if (current.length + uploaded.length > next.length) setPhotoProblem(`В «${target.field.label}» помещается ${maxOf(target)} фото: лишние не добавлены.`);
-        setProject(await browserApi.saveStep(editKey, target.step.id, { ...step, [target.field.id]: next }));
-        pushFact(target.field.label, `${next.length} фото`);
+        setProject(
+          await browserApi.saveStep(editKey, target.step.id, {
+            ...step,
+            [target.field.id]: next,
+          }),
+        );
+        setActiveStep(target.step.id);
+        setLanded((map) => ({
+          ...map,
+          [target.path]: (map[target.path] ?? 0) + 1,
+        }));
+        setLastLanded((last) => ({
+          text: `${target.field.label}: ${next.length} фото`,
+          n: last.n + 1,
+        }));
         sounds.saved();
-        sessionRef.current?.notify({ kind: 'photos', field: target.path, label: target.field.label, added: next.length - current.length, total: next.length });
+        sessionRef.current?.notify({
+          kind: 'photos',
+          field: target.path,
+          label: target.field.label,
+          added: next.length - current.length,
+          total: next.length,
+        });
       })
       .catch(() => setPhotoProblem('Фото загрузились, но не сохранились: проверьте интернет и добавьте ещё раз.'));
   }
@@ -390,6 +512,20 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
     : {};
 
   // ---------- Actions ----------
+
+  /** A variant tapped on screen: said to the editor in a conversation, saved straight away otherwise. */
+  function pick(value: string) {
+    const current = offerRef.current;
+    const field = current ? choiceField(product, current.path) : undefined;
+    if (!current || !field) return;
+    const label = field.field.options.find((o) => o.value === value)?.label ?? value;
+    if (sessionRef.current) {
+      sessionRef.current.sendText(label);
+      return;
+    }
+    const change = setAnswer(product, projectRef.current.answers, current.path, value);
+    if (change.ok) void store.exclusive(() => store.apply(change.data)).catch(() => setNotice('Не получилось сохранить выбор. Проверьте интернет.'));
+  }
 
   function sendTyped() {
     const text = draftText.trim();
@@ -442,6 +578,21 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
   const orbPhase: VoicePhase = scene === 'making' || awaitingDeposit ? 'thinking' : phase;
   const small = scene === 'reveal';
   const balance = project.quote.total - project.paidAmount;
+  const theme = extras?.issueTheme?.(project.answers) ?? DEFAULT_ISSUE_THEME;
+  const rubrics = rubricsOf(product, project.answers);
+  const activeIndex = Math.max(
+    0,
+    rubrics.findIndex((r) => r.id === activeStep),
+  );
+  const pending = new Set(flights.map((f) => f.path));
+  const offerField = offer ? choiceField(product, offer.path) : undefined;
+  const offerValue = offerField ? project.answers[offerField.step.id]?.[offerField.field.id] : undefined;
+  const collected = interviewFields(product)
+    .filter((f) => f.field.type !== 'photos' && isAnswered(f.field, project.answers[f.step.id]?.[f.field.id]))
+    .map((f) => ({
+      label: f.field.label,
+      text: answerText(f, project.answers[f.step.id]?.[f.field.id]),
+    }));
 
   return (
     <div
@@ -477,17 +628,20 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
       <AnswersContext.Provider value={project.answers}>
         {(scene === 'talk' || scene === 'intro') && (
           <>
-            <div className="absolute top-24 left-8 z-10 w-60 max-lg:hidden">
-              <Facts facts={facts} answered={progress.answered} total={progress.total} />
+            <div className="voice-scene absolute top-22 left-8 z-10 w-[268px] max-lg:hidden xl:w-[300px]">
+              <LiveIssue product={product} answers={project.answers} active={activeStep} pending={pending} landed={landed} focus={flights.at(-1)?.path} theme={theme} />
             </div>
             {preview && <div className="absolute top-24 right-8 z-10 w-44 max-lg:hidden xl:w-52">{preview}</div>}
+            <div className="voice-scene absolute inset-x-4 top-[4.6rem] z-10 lg:hidden">
+              <IssueStrip rubrics={rubrics} active={activeIndex} last={lastLanded.text || null} landedKey={lastLanded.n} theme={theme} />
+            </div>
           </>
         )}
       </AnswersContext.Provider>
 
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         {scene === 'intro' && (
-          <div className="mt-auto flex flex-col items-center gap-6 px-5 pb-10 text-center sm:pb-14">
+          <div className="voice-scene mt-auto flex flex-col items-center gap-6 px-5 pb-10 text-center sm:pb-14">
             <h1 className="max-w-3xl font-display text-[clamp(2rem,5vw,3.75rem)] leading-[1.02] font-black text-balance">
               {progress.answered > 0 ? 'Продолжим разговор' : 'Расскажите вслух, остальное сделаем мы'}
             </h1>
@@ -512,12 +666,20 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
         )}
 
         {scene === 'talk' && (
-          <div className="mt-auto flex flex-col items-center gap-5 pb-5 sm:pb-7">
-            {facts[0] && (
-              <p key={facts[0].id} className="voice-fact max-w-[90vw] truncate rounded-full border border-line bg-surface px-4 py-1.5 text-sm backdrop-blur-md lg:hidden">
-                <span className="text-muted">{facts[0].label}: </span>
-                {facts[0].value}
-              </p>
+          <div className="voice-scene mt-auto flex w-full flex-col items-center gap-5 pb-5 sm:pb-7">
+            {offer && offerField && !photoTarget && (
+              <AnswersContext.Provider value={project.answers}>
+                <OptionDeck
+                  key={offer.at}
+                  field={offerField}
+                  offer={offer}
+                  speaking={phase === 'speaking'}
+                  chosen={chosen}
+                  current={typeof offerValue === 'string' ? offerValue : null}
+                  Art={extras?.optionArt?.paths.includes(offer.path) ? extras.optionArt.Art : undefined}
+                  onPick={pick}
+                />
+              </AnswersContext.Provider>
             )}
             {/* The photo panel takes the caption's place while it is open. */}
             <div className={cn('w-full', photoTarget && 'invisible')}>
@@ -567,7 +729,16 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
                     </RoundButton>
                   )}
                   {photoFields.length > 0 && (
-                    <RoundButton label="Добавить фотографии" active={photoTarget !== null} onClick={() => (photoTarget ? closePhotos() : setPhotoTarget(defaultPhotoField()?.path ?? null))}>
+                    <RoundButton
+                      label="Добавить фотографии"
+                      active={photoTarget !== null}
+                      onClick={() => {
+                        if (photoTarget) return closePhotos();
+                        const field = defaultPhotoField();
+                        setPhotoTarget(field?.path ?? null);
+                        if (field) setActiveStep(field.step.id);
+                      }}
+                    >
                       {Icon.photo}
                     </RoundButton>
                   )}
@@ -610,6 +781,7 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
 
         {scene === 'making' && (
           <Closing title="Собираем ваш номер" text="Тексты, рубрики, обложка, печатный файл. Обычно это одна-две минуты. Страницу можно не закрывать: макет появится здесь же.">
+            <Assembly items={collected} theme={theme} />
             <p key={makingLine} className="voice-word text-[15px] text-ink/90" aria-live="polite">
               {MAKING_LINES[makingLine % MAKING_LINES.length]}…
             </p>
@@ -651,7 +823,7 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
         )}
 
         {scene === 'reveal' && project.layout && (
-          <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pt-3 pb-4 sm:px-8 sm:pb-6">
+          <div className="voice-scene flex min-h-0 flex-1 flex-col gap-3 px-3 pt-3 pb-4 sm:px-8 sm:pb-6">
             <IssueViewer pages={project.layout.pages} index={page} onIndex={setPage} />
             <div className="flex flex-col items-center gap-3">
               {talking && mode === 'edit' && (
@@ -715,6 +887,8 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
         />
       )}
 
+      <FlightLayer flights={flights} onLanded={landFlight} />
+
       {dragging && (
         <div className="pointer-events-none absolute inset-3 z-30 grid place-items-center rounded-[28px] border-2 border-dashed border-white/70 bg-[#120a22]/70 backdrop-blur-sm">
           <p className="font-display text-4xl italic">Отпустите фото</p>
@@ -727,7 +901,7 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
 /** Centred text under the orb for the quiet scenes (payment, making, the end). */
 function Closing({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
   return (
-    <div className="mt-auto flex flex-col items-center gap-5 px-5 pb-12 text-center sm:pb-16">
+    <div className="voice-scene mt-auto flex flex-col items-center gap-5 px-5 pb-12 text-center sm:pb-16">
       <h1 className="max-w-3xl font-display text-[clamp(1.9rem,4.4vw,3.25rem)] leading-[1.05] font-black text-balance">{title}</h1>
       <p className="max-w-xl leading-relaxed text-pretty text-muted">{text}</p>
       {children}
@@ -745,14 +919,9 @@ function Notice({ children }: { children: ReactNode }) {
 
 const maxOf = (field: InterviewField) => (field.field.type === 'photos' ? field.field.max : 0);
 
-/** The latest answers already in the project, so a resumed conversation does not start with an empty rail. */
-function knownFacts(product: Product, answers: Answers): Fact[] {
-  const facts: Fact[] = [];
-  for (const { step, field } of interviewFields(product)) {
-    const value = answers[step.id]?.[field.id];
-    if (!isAnswered(field, value)) continue;
-    const text = field.type === 'list' ? `${(value as unknown[]).length} записей` : display(field, value);
-    facts.unshift({ id: facts.length, label: field.label, value: text });
-  }
-  return facts.slice(0, 6);
+/** The rubric to open the live issue on: the first one with something still to say. */
+function firstOpenStep(product: Product, answers: Answers): string {
+  const fields = interviewFields(product);
+  const open = fields.find((f) => f.field.type !== 'photos' && !isAnswered(f.field, answers[f.step.id]?.[f.field.id]));
+  return (open ?? fields[0])?.step.id ?? '';
 }

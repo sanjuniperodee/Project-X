@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { Product, ProductId } from '@px/contracts';
+import type { VoiceStudioProps } from '@/features/voice-studio/ui/studio';
 
 export interface LandingProps {
   product: Product;
@@ -17,8 +18,11 @@ export interface BrandDefinition {
   metadata: { title: string; description: string };
   Logo: ComponentType<{ className?: string }>;
   Landing: ComponentType<LandingProps>;
-  /** Optional widget for the voice studio, fed by the live answers (`useStudioAnswers`). */
-  VoicePreview?: ComponentType;
+  /**
+   * The voice studio dressed for this brand (a client component wrapping `VoiceStudio` with its
+   * live preview and extras); the plain studio when absent.
+   */
+  VoiceStudio?: ComponentType<VoiceStudioProps>;
   /** Short call to action used in the header and final blocks. */
   cta: string;
   /** Classes for the site chrome, so app pages wear the brand too. */

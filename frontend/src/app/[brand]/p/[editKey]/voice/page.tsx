@@ -29,16 +29,15 @@ export default async function VoiceStudioPage({ params, searchParams }: Props) {
 
   const [product, links] = await Promise.all([api.product(brand.id), getBrandLinks(brand.id)]);
   const payment = PaymentKind.safeParse((await searchParams).payment);
-  const Preview = brand.VoicePreview;
+  const Studio = brand.VoiceStudio ?? VoiceStudio;
 
   return (
-    <VoiceStudio
+    <Studio
       editKey={editKey}
       initialProject={project}
       product={product}
       workspaceHref={links.href(`/p/${editKey}`)}
       returnedFrom={payment.success ? payment.data : null}
-      preview={Preview ? <Preview /> : undefined}
     />
   );
 }
