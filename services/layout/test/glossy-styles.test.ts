@@ -272,3 +272,46 @@ describe('Cover Me collage pages', () => {
     expect(words(page(doc, 'rules'))).toContain('Никогда не опаздывать на плов');
   });
 });
+
+describe('Cover Me games for the guests', () => {
+  type El = ReturnType<typeof build>['pages'][number]['elements'][number];
+  const open = (list: El[]): El[] => list.flatMap((e) => (e.type === 'group' ? [e, ...open(e.elements)] : [e]));
+  const lines = (list: El[]) => open(list).flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : []));
+
+  it('asks a quiz from the answers: three options each, the right one among them, the key upside down', () => {
+    const doc = build(withStyle('vogue'));
+    const quiz = doc.pages.find((p) => p.kind === 'quiz')!;
+    const text = lines(quiz.elements).join(' | ');
+    expect(text).toContain('ТЕСТ');
+    // The hero's own answers are among the options.
+    expect(text).toMatch(/Флэт уайт на овсяном|Кок-Жайляу на рассвете|Мамин бешбармак|Стрелец|Алматы/);
+    const key = open(quiz.elements).find((e) => e.type === 'group' && e.rotate === 180);
+    expect(key && lines([key]).join(' ')).toMatch(/^Ответы: 1 — [АБВ]/);
+    // The same on every build.
+    expect(JSON.stringify(build(withStyle('vogue')).pages.find((p) => p.kind === 'quiz'))).toBe(JSON.stringify(quiz));
+  });
+
+  it('hides words of the hero’s life in a word search and lists exactly the ones that are in the square', async () => {
+    const { wordSearch } = await import('../src/templates/glossy-games');
+    const words = ['АЙГЕРИМ', 'АЛМАТЫ', 'УРАГАН', 'СТЕНА', 'БЕШБАРМАК'];
+    const { grid, placed } = wordSearch(words, 11, 'seed');
+    expect(placed).toEqual(words);
+    const found = (word: string) => {
+      const letters = [...word];
+      for (let y = 0; y < 11; y++) for (let x = 0; x < 11; x++) for (const [dx, dy] of [[1, 0], [0, 1], [1, 1]] as const) if (letters.every((ch, i) => grid[y + dy * i]?.[x + dx * i] === ch)) return true;
+      return false;
+    };
+    for (const word of words) expect(found(word)).toBe(true);
+    expect(grid.flat().every((ch) => ch.length === 1)).toBe(true);
+    const doc = build(withStyle('tabloid'));
+    expect(lines(doc.pages.find((p) => p.kind === 'puzzle')!.elements).join(' ')).toContain('АЙГЕРИМ');
+  });
+
+  it('gives the games up first when the issue is too full, without a warning', () => {
+    const full = f.glossyFullSource();
+    const doc = build({ ...full, formatId: 'a4-24' });
+    expect(doc.pages).toHaveLength(24);
+    expect(doc.pages.some((p) => p.kind === 'quiz' || p.kind === 'puzzle')).toBe(false);
+    expect(doc.warnings.join(' ')).not.toContain('Игры для гостей');
+  });
+});

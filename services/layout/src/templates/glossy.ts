@@ -1,9 +1,11 @@
 import { describeAnswers } from '@px/contracts';
 import { A4, BLEED, mm, type Box, type Page, type PhotoRef, type TextStyle } from '../domain/document';
+import { luminance } from '../domain/color';
 import { asPhotos, asText, Materials } from '../domain/materials';
 import type { Flowable, FontMetrics, Story } from '../domain/text';
 import { backCover, coverPage, type CoverLine } from './glossy-covers';
 import { numbersCollage, tastesCollage, wordsCollage } from './glossy-collage';
+import { puzzlePage, puzzleWords, quizPage, quizQuestions } from './glossy-games';
 import { aura, captions, hasFigure, label, lockup, motif, print, printHeight, rng, scriptWord, sprinkle, sticker, tape, tilt, verticalType } from './glossy-decor';
 import { albumPage, blitzPage, heroLetterPages, peoplePages, placesPages, posterPage, spreadPages, type Person, type Place, type Poster } from './glossy-extras';
 import {
@@ -23,7 +25,7 @@ import {
   type Issue,
   type Styles,
 } from './glossy-kit';
-import { arrangement, BLITZ_FIELDS, DROP_ORDER, materialHints, RUBRIC_NAMES, type Arrangement, type Plan, type RubricId } from './glossy-plan';
+import { arrangement, BLITZ_FIELDS, DROP_ORDER, materialHints, RUBRIC_NAMES, SILENT_DROPS, type Arrangement, type Plan, type RubricId } from './glossy-plan';
 import { themeFor } from './glossy-themes';
 import {
   columns,
@@ -151,9 +153,10 @@ export const glossyTemplate: Template = {
     const { composer } = r;
     if (!PAGE_COUNTS[input.source.formatId]) composer.warn(`Неизвестный формат «${input.source.formatId}», свёрстано на 24 страницы`);
     const pagesWord = (n: number) => `${n} ${plural(n, ['страницу', 'страницы', 'страниц'])}`;
-    if (plan.dropped.length > 0) {
-      const names = plan.dropped.map((id) => `«${RUBRIC_NAMES[id]}»`).join(', ');
-      const fits = plan.dropped.length > 1 ? 'Войдут' : 'Войдёт';
+    const missed = plan.dropped.filter((id) => !SILENT_DROPS.has(id));
+    if (missed.length > 0) {
+      const names = missed.map((id) => `«${RUBRIC_NAMES[id]}»`).join(', ');
+      const fits = missed.length > 1 ? 'Войдут' : 'Войдёт';
       composer.warn(
         target < 36
           ? `Не поместилось в ${pagesWord(target)}: ${names}. ${fits}, если выбрать журнал на 36 страниц или сократить другие ответы`
@@ -296,6 +299,9 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
   const letterPhoto = c.resolve(m.photos('letter', 'photo'))[0];
   const allPhotos = owner.length + childhood.length + friends.reduce((n, f) => n + f.photos.length, 0);
 
+  // Games for the guests, made from the answers: a quiz and a word search.
+  const quiz = quizQuestions(c, issue, sign?.name, facts);
+  const hidden = puzzleWords(c, issue, friends.map((f) => f.oneWord));
   const has: Record<RubricId, boolean> = {
     dossier: hasDossier(c),
     interview: Boolean(interview),
@@ -309,6 +315,7 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
     horoscope: Boolean(horoscope && sign),
     rules: rules.length > 0,
     friends: friends.length > 0,
+    games: quiz.length >= 4 || hidden.length >= 5,
     photos: allPhotos > 0,
     letter: Boolean(letter.text),
   };
@@ -423,7 +430,7 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
     friends: () => {
       const r = rubric(issue, 'friends', { title: 'Говорят друзья' });
       mark(r.title, `${friends.length} ${plural(friends.length, ['история', 'истории', 'историй'])} из первых уст`);
-      if (plan.spacious) friends.forEach((friend) => friendFeaturePage(c, s, issue, friend));
+      if (plan.spacious) friends.forEach((friend, i) => friendFeaturePage(c, s, issue, friend, i));
       else friendsPages(c, s, issue, r, friends);
       const words = friends.map((f) => ({ word: f.oneWord, author: f.author })).filter((w) => w.word);
       if (words.length >= 2) wordsCollage(c, s, issue, rubric(issue, 'words', { title: `${issue.hero} одним словом` }), words, nextFigure());
@@ -432,6 +439,11 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
         mark(essay.heading, 'Портрет, собранный из историй друзей');
         essayPages(c, s, issue, essay, nextPhoto());
       }
+    },
+    games: () => {
+      mark('Игры для гостей', 'Тест и филворд: кто знает героя лучше');
+      if (quiz.length >= 4) quizPage(c, s, issue, quiz);
+      if (hidden.length >= 5) puzzlePage(c, s, issue, hidden);
     },
     photos: (index) => {
       // Photos the later rubrics still need stay out of the story.
@@ -1215,12 +1227,30 @@ function friendsPages(c: Composer, s: Styles, issue: Issue, r: { title: string; 
 }
 
 /** One friend, one page: a big photo, their story in large type and the wish as a pull quote. */
-function friendFeaturePage(c: Composer, s: Styles, issue: Issue, friend: Friend) {
+function friendFeaturePage(c: Composer, s: Styles, issue: Issue, friend: Friend, index = 0) {
   const t = s.t;
-  const page = c.addPage('friends', A4, t.paper);
   const photo = friend.photos.find((p) => !c.isUsed(p));
+  // Every other friend is laid out as a scrapbook page: the photo pasted in as a print, the name beside it.
+  const pasted = Boolean(photo) && index % 2 === 1 && t.portraitShape !== 'circle';
+  const page = c.addPage('friends', A4, pasted ? t.soft : t.paper);
   let top = TOP;
-  if (photo && t.portraitShape === 'circle') {
+  if (photo && pasted) {
+    const w = mm(100);
+    const h = printHeight(photo, w, false, 1.12);
+    aura(page, A4.w * 0.8, TOP + mm(40), mm(85), t.accent, 0.16);
+    print(c, s, page, photo, { cx: MARGIN + w / 2 + mm(2), cy: TOP + h / 2 + mm(4), w, angle: -3, ratio: 1.12, tape: true });
+    const x = MARGIN + w + mm(13);
+    const bw = A4.w - MARGIN - x;
+    kicker(c, s, page, friend.relation || 'Инсайд', { x, y: TOP + mm(18), w: bw, h: mm(5) });
+    const nameH = c.fit(page, friend.author, { ...s.headline, size: 34 }, { x, y: TOP + mm(25), w: bw, h: mm(34) }, { minSize: 18, maxLines: 3 });
+    c.rect(page, { x, y: TOP + mm(29) + nameH, w: mm(18), h: 1.2 }, t.accent);
+    if (friend.oneWord) {
+      c.fit(page, `${issue.hero} одним словом:`, { ...s.label }, { x, y: TOP + mm(36) + nameH, w: bw, h: mm(4) }, { minSize: 5, maxLines: 1 });
+      scriptWord(c, s, page, friend.oneWord, { x: x - mm(4), y: TOP + mm(41) + nameH, w: bw + mm(4), h: mm(30) }, { angle: -5 });
+    }
+    motif(page, s, MARGIN + w - mm(2), TOP + h + mm(2), mm(17), { angle: 12 });
+    top = TOP + h + mm(16);
+  } else if (photo && t.portraitShape === 'circle') {
     const d = mm(110);
     c.image(page, photo, { x: (A4.w - d) / 2, y: TOP, w: d, h: d }, { shape: 'circle', focusY: 0.3 });
     if (friend.oneWord) scriptWord(c, s, page, friend.oneWord, { x: A4.w / 2 + mm(8), y: TOP + d - mm(20), w: mm(80), h: mm(22) }, { angle: -6 });
@@ -1236,9 +1266,12 @@ function friendFeaturePage(c: Composer, s: Styles, issue: Issue, friend: Friend)
     }
     top = h + mm(10);
   }
-  kicker(c, s, page, friend.relation ? `Инсайд · ${friend.relation}` : 'Инсайд', { x: MARGIN, y: top, w: CONTENT.w, h: mm(5) });
-  const used = c.fit(page, friend.author, { ...s.headline, size: photo ? 36 : 48 }, { x: MARGIN, y: top + mm(7), w: CONTENT.w, h: mm(26) }, { minSize: 20, maxLines: 2 });
-  const textTop = top + mm(13) + used;
+  let textTop = top;
+  if (!pasted) {
+    kicker(c, s, page, friend.relation ? `Инсайд · ${friend.relation}` : 'Инсайд', { x: MARGIN, y: top, w: CONTENT.w, h: mm(5) });
+    const used = c.fit(page, friend.author, { ...s.headline, size: photo ? 36 : 48 }, { x: MARGIN, y: top + mm(7), w: CONTENT.w, h: mm(26) }, { minSize: 20, maxLines: 2 });
+    textTop = top + mm(13) + used;
+  }
   // The wish is a note by hand taped to the foot of the page; the story is set as large as the room above it allows.
   const noteH = friend.wish ? mm(46) : 0;
   const room = A4.h - BOTTOM - textTop - (noteH ? noteH + mm(6) : 0);
@@ -1252,8 +1285,9 @@ function friendFeaturePage(c: Composer, s: Styles, issue: Issue, friend: Friend)
     const cy = A4.h - BOTTOM - noteH / 2 - mm(4);
     tilt(page, c.pages.length % 2 === 0 ? 2.5 : -2.5, { x: cx, y: cy }, (layer) => {
       layer.elements.push({ type: 'rect', box: { x: cx - w / 2 + mm(1.2), y: cy - noteH / 2 + mm(1.8), w, h: noteH }, fill: '#000000', opacity: 0.15 });
-      c.rect(layer, { x: cx - w / 2, y: cy - noteH / 2, w, h: noteH }, t.soft === t.paper ? t.decor.print : t.soft, { stroke: { color: t.hairline, width: 0.3 } });
-      c.fit(layer, friend.wish.replace(/^[«"]|[»"]$/g, ''), { font: t.fonts.hand, size: 21, leading: 1.1, color: t.ink }, { x: cx - w / 2 + mm(7), y: cy - noteH / 2 + mm(8), w: w - mm(14), h: noteH - mm(14) }, { minSize: 11, maxLines: 4, verticalAlign: 'middle' });
+      const paper = pasted || t.soft === t.paper ? t.decor.print : t.soft;
+      c.rect(layer, { x: cx - w / 2, y: cy - noteH / 2, w, h: noteH }, paper, { stroke: { color: t.hairline, width: 0.3 } });
+      c.fit(layer, friend.wish.replace(/^[«"]|[»"]$/g, ''), { font: t.fonts.hand, size: 21, leading: 1.1, color: paper === t.decor.print ? '#2b2622' : t.ink }, { x: cx - w / 2 + mm(7), y: cy - noteH / 2 + mm(8), w: w - mm(14), h: noteH - mm(14) }, { minSize: 11, maxLines: 4, verticalAlign: 'middle' });
       tape(layer, s, cx, cy - noteH / 2 + mm(0.5), mm(28), -4);
     });
     motif(page, s, cx - w / 2 - mm(8), cy + noteH / 2 - mm(8), mm(15), { angle: -12 });
@@ -1460,6 +1494,10 @@ function photoPage(c: Composer, s: Styles, issue: Issue, photos: PhotoRef[], sin
     scrapbookPage(c, s, issue, page, photos, seed);
     return;
   }
+  if (photos.length === 4) {
+    contactSheet(c, s, issue, page, photos, seed);
+    return;
+  }
   const frame = { x: MARGIN, y: TOP, w: CONTENT.w, h: CONTENT.h - mm(4) };
   const gap = t.cover === 'airy' ? mm(5) : mm(3);
   const portrait = (p: PhotoRef) => p.height > p.width;
@@ -1478,10 +1516,67 @@ function photoPage(c: Composer, s: Styles, issue: Issue, photos: PhotoRef[], sin
       { ...right, y: frame.y + h + gap, h },
     ];
   }
-  photos.forEach((photo, i) => c.image(page, photo, boxes[i]!));
+  // A sheet of prints on tinted paper: every photo with a paper-white edge.
+  c.rect(page, FULL_BLEED, t.soft);
+  photos.forEach((photo, i) => c.image(page, photo, boxes[i]!, { stroke: { color: t.decor.print, width: 5 } }));
   folio(c, s, page, issue);
 }
 
+
+/**
+ * Four photos as a contact sheet: two strips of film on a dark table, frame numbers, and the
+ * editor's grease pencil around the pick of the roll.
+ */
+function contactSheet(c: Composer, s: Styles, issue: Issue, page: Page, photos: PhotoRef[], seed: string) {
+  const t = s.t;
+  const random = rng(seed);
+  const amber = '#f0b429';
+  c.rect(page, FULL_BLEED, '#141312');
+  c.fit(page, `контактный лист · ${issue.hero}`, { font: t.fonts.hand, size: 17, leading: 1, color: '#efe9df' }, { x: MARGIN, y: TOP - mm(5), w: mm(120), h: mm(8) }, { minSize: 10, maxLines: 1 });
+  c.fit(page, `Плёнка № ${String(1 + Math.floor(random() * 8)).padStart(2, '0')} · 36 кадров`, { font: t.fonts.sansBold, size: 6.5, leading: 1, color: amber, tracking: 1.6, uppercase: true, align: 'right' }, { x: A4.w - MARGIN - mm(70), y: TOP - mm(2.5), w: mm(70), h: mm(4) }, { minSize: 5, maxLines: 1 });
+  const top = TOP + mm(8);
+  const gap = mm(9);
+  const stripH = (A4.h - BOTTOM - mm(4) - top - gap) / 2;
+  const rail = mm(8.5);
+  const frameGap = mm(4);
+  const frameW = (A4.w + 2 * BLEED - frameGap * 3) / 2;
+  const first = 3 + Math.floor(random() * 20);
+  const pick = Math.floor(random() * 4);
+  let pickBox: Box | undefined;
+  photos.slice(0, 4).forEach((photo, i) => {
+    const row = Math.floor(i / 2);
+    const y = top + row * (stripH + gap);
+    if (i % 2 === 0) {
+      // The strip runs off both edges of the page; sprocket holes along both rails.
+      c.rect(page, { x: -BLEED, y, w: A4.w + 2 * BLEED, h: stripH }, '#050505');
+      const holes: string[] = [];
+      const hw = mm(3.6);
+      const hh = mm(3.4);
+      for (let x = -BLEED + mm(2); x < A4.w + BLEED; x += mm(6.2)) {
+        for (const hy of [y + mm(2.2), y + stripH - mm(2.2) - hh]) holes.push(`M${x.toFixed(2)} ${hy.toFixed(2)} h${hw.toFixed(2)} v${hh.toFixed(2)} h${(-hw).toFixed(2)} Z`);
+      }
+      page.elements.push({ type: 'path', d: holes.join(' '), fill: '#2a2826' });
+    }
+    const box = { x: -BLEED + frameGap + (i % 2) * (frameW + frameGap), y: y + rail, w: frameW, h: stripH - 2 * rail };
+    c.image(page, photo, box);
+    c.fit(page, `${first + i}${i % 2 === 1 ? 'A' : ''}`, { font: t.fonts.sansBold, size: 6.5, leading: 1, color: amber, tracking: 1 }, { x: Math.max(box.x, MARGIN) + mm(2), y: y + stripH - mm(6.6), w: mm(20), h: mm(4) }, { minSize: 5, maxLines: 1 });
+    if (i === pick) pickBox = box;
+  });
+  const chosen = pickBox as Box | undefined;
+  if (chosen) {
+    // The pick of the roll: circled twice by hand, with a note.
+    const cx = Math.min(A4.w - mm(48), Math.max(mm(48), chosen.x + chosen.w / 2));
+    const cy = chosen.y + chosen.h / 2;
+    const mark = luminance(t.accent) < 0.1 ? amber : t.accent;
+    for (const [dr, da] of [[0, -7], [mm(2.2), -3]] as const) {
+      tilt(page, da, { x: cx, y: cy }, (layer) => {
+        layer.elements.push({ type: 'ellipse', cx, cy, rx: mm(44) + dr, ry: chosen.h * 0.46 + dr, stroke: { color: mark, width: 2.2 } });
+      });
+    }
+    scriptWord(c, s, page, 'вот этот!', { x: cx - mm(34), y: chosen.y + chosen.h - mm(20), w: mm(80), h: mm(18) }, { angle: -6, color: '#ffffff', size: 30 });
+  }
+  folio(c, s, page, issue, undefined, '#8a8580');
+}
 
 /** Two or three prints pasted on tinted paper at different angles, with tape, captions by hand and stickers. */
 function scrapbookPage(c: Composer, s: Styles, issue: Issue, page: Page, photos: PhotoRef[], seed: string) {
