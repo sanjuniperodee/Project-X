@@ -1,4 +1,3 @@
-import { asText } from '../domain/materials';
 import { A4, mm } from '../domain/document';
 import { aura, label, lockup, rng, sprinkle, tape, tilt } from './glossy-decor';
 import { BOTTOM, CONTENT, folio, GUTTER, MARGIN, plural, TOP, type Issue, type Styles } from './glossy-kit';
@@ -29,8 +28,16 @@ const DECOYS: Array<{ step: string; field: string; question: (hero: string) => s
   { step: 'interview', field: 'dream', question: () => 'О чём мечтает?', decoys: ['Наконец выспаться', 'Домик у моря', 'Научиться говорить «нет»', 'Свой подкаст'] },
 ];
 
-/** Up to six questions the answers can honestly back, each with two decoys and the options shuffled. */
+/**
+ * Up to six questions. The AI's own quiz when it wrote a sound one (three distinct options, a valid
+ * answer); otherwise questions the answers can honestly back, each with two decoys from the
+ * template's pools. Options of the template's questions are shuffled by the seed.
+ */
 export function quizQuestions(c: Composer, issue: Issue, sign: string | undefined, facts: Array<{ value: string; label: string }>): QuizQuestion[] {
+  const own = (issue.art?.quiz ?? [])
+    .map((q) => ({ question: q.question.trim(), options: q.options.map((o) => o.trim()).filter(Boolean), answer: q.answer }))
+    .filter((q) => q.question && q.options.length === 3 && new Set(q.options).size === 3 && q.answer >= 0 && q.answer < 3);
+  if (own.length >= 4) return own.slice(0, 6);
   const m = c.materials;
   const random = rng(`${issue.hero}:quiz`);
   const pick = <T,>(pool: T[], count: number): T[] => {
@@ -110,30 +117,29 @@ export function quizPage(c: Composer, s: Styles, issue: Issue, questions: QuizQu
 
 const ALPHABET = 'АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЫЬЭЮЯ';
 
-/** Single words of the hero's life good for a word search: 4–10 letters, Cyrillic only, no repeats. */
+/**
+ * Words of the hero's life for a word search: 4–10 letters, Cyrillic only, no repeats. Whole
+ * one-word answers come first (the name, the city, friends' words, the three words about the
+ * hero); from a short favourite only its longest word is taken («Мамин бешбармак» → БЕШБАРМАК),
+ * so no fragments of phrases end up in the square.
+ */
 export function puzzleWords(c: Composer, issue: Issue, extra: string[]): string[] {
   const m = c.materials;
-  const sources = [
-    issue.hero,
-    m.text('hero', 'city'),
-    ...extra,
-    m.text('favorites', 'food'),
-    m.text('favorites', 'drink'),
-    m.text('favorites', 'place'),
-    m.text('interview', 'threeWords'),
-    m.text('hero', 'profession'),
-    m.text('interview', 'dream'),
-    ...m.list('rules', 'rules').map((r) => asText(r.text)),
-  ];
+  const split = (value: string) => value.toLocaleUpperCase('ru-RU').split(/[^А-ЯЁӘҒҚҢӨҰҮҺІ]+/u).filter(Boolean);
+  const whole = [issue.hero, m.text('hero', 'city'), ...extra].flatMap((v) => (split(v).length === 1 ? split(v) : []));
+  const traits = split(m.text('interview', 'threeWords'));
+  const longest = ['food', 'drink', 'place', 'music']
+    .map((field) => split(m.text('favorites', field)))
+    .filter((words) => words.length > 0 && words.length <= 2)
+    .map((words) => words.reduce((a, b) => (b.length > a.length ? b : a)))
+    .filter((word) => word.length >= 6);
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const source of sources) {
-    for (const word of source.toLocaleUpperCase('ru-RU').split(/[^А-ЯЁӘҒҚҢӨҰҮҺІ]+/u)) {
-      if (word.length < 4 || word.length > 10 || seen.has(word)) continue;
-      seen.add(word);
-      out.push(word);
-      if (out.length === 9) return out;
-    }
+  for (const word of [...whole, ...traits, ...longest]) {
+    if (word.length < 4 || word.length > 10 || seen.has(word)) continue;
+    seen.add(word);
+    out.push(word);
+    if (out.length === 9) break;
   }
   return out;
 }

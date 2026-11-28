@@ -177,7 +177,8 @@ describe('Cover Me: filling the format', () => {
     for (const kind of ['wishes', 'quote', 'manifesto']) expect(kinds(doc)).not.toContain(kind);
     expect(texts(doc, 'blitz').join(' ')).toContain('Сова, которая притворяется');
     expect(texts(doc, 'people').join(' ')).toContain('Сауле');
-    expect(texts(doc, 'places').join(' ')).toContain('Кольсайские озёра');
+    // Place names stand on sticker labels, in capitals.
+    expect(texts(doc, 'places').join(' ')).toContain('КОЛЬСАЙСКИЕ ОЗЁРА');
     expect(texts(doc, 'hero-letter').join(' ')).toContain('Твой Тимур');
     // The customer's letter closes the issue.
     expect(kinds(doc).at(-2)).toBe('hero-letter');

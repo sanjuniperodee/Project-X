@@ -41,7 +41,7 @@ export type MagazineRubric = z.infer<typeof MagazineRubric>;
 
 /**
  * Art direction written by the AI for this one issue: personal rubric titles instead of
- * the generic ones, a line under the masthead, a playful horoscope. Layouts fall back to
+ * the generic ones, a line under the masthead, a playful horoscope, a quiz. Layouts fall back to
  * their own wording for anything empty, so every field is optional.
  */
 export const DraftArt = z.object({
@@ -50,6 +50,11 @@ export const DraftArt = z.object({
     .default([]),
   tagline: z.string().default(''),
   horoscope: z.string().default(''),
+  /**
+   * Quiz for the party guests: questions about the hero with exactly three options each and the
+   * index of the right one. Empty when the AI wrote none: the layout builds its own from the answers.
+   */
+  quiz: z.array(z.object({ question: z.string(), options: z.array(z.string()), answer: z.number().int() })).default([]),
 });
 export type DraftArt = z.infer<typeof DraftArt>;
 

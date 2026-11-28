@@ -13,6 +13,7 @@ const RUBRICS = [
   { value: 'places', label: 'Места силы' },
   { value: 'rules', label: 'Правила жизни' },
   { value: 'friends', label: 'Говорят друзья' },
+  { value: 'games', label: 'Игры для гостей: тест и филворд' },
   { value: 'photos', label: 'Фотосессия' },
   { value: 'letter', label: 'Письмо герою' },
 ];

@@ -648,8 +648,7 @@ function letterPage(c: Composer, s: Styles, issue: Issue, title: string, portrai
 function fillContents(c: Composer, s: Styles, page: Page, issue: Issue, entries: ContentsEntry[]) {
   const t = s.t;
   const width = A4.w * 0.56 - MARGIN - mm(8);
-  kicker(c, s, page, 'В номере', { x: MARGIN, y: TOP, w: width, h: mm(5) });
-  c.fit(page, 'Содержание', { ...s.headline, size: 50 }, { x: MARGIN, y: TOP + mm(8), w: width, h: mm(22) }, { minSize: 28, maxLines: 1 });
+  lockup(c, s, page, 'Внутри', 'этого номера', { x: MARGIN, y: TOP - mm(4), w: width - mm(8), h: mm(34) }, { maxSize: 60 });
   const list = entries.slice(0, 14);
   const step = Math.min(mm(21), (A4.h - BOTTOM - mm(10) - (TOP + mm(40))) / Math.max(1, list.length));
   let y = TOP + mm(40);
@@ -809,7 +808,7 @@ function interviewPages(
       if (pullText) {
         const qy = top + colH + mm(8);
         c.rect(page, { x: MARGIN, y: qy, w: mm(24), h: rule }, t.accent);
-        c.fit(page, `«${pullText}»`, { ...s.pull, size: s.pull.size * 1.25, uppercase: t.cover === 'tabloid' }, { x: MARGIN, y: qy + mm(5), w: CONTENT.w * 0.85, h: A4.h - BOTTOM - qy - mm(5) }, { minSize: 12, maxLines: 4 });
+        c.fit(page, `«${pullText}»`, { ...s.pull, font: t.fonts.script, size: s.pull.size * 1.9, leading: 1.08, uppercase: t.cover === 'tabloid' }, { x: MARGIN, y: qy + mm(5), w: CONTENT.w * 0.85, h: A4.h - BOTTOM - qy - mm(5) }, { minSize: 12, maxLines: 4 });
       }
       folio(c, s, page, issue);
       first = false;
@@ -821,7 +820,7 @@ function interviewPages(
       frames[1] = { ...right, h: right.h - quoteH - mm(4) };
       const qy = right.y + right.h - quoteH;
       c.rect(page, { x: right.x, y: qy, w: right.w, h: rule }, t.accent);
-      c.fit(page, `«${pullText}»`, { ...s.pull, uppercase: t.cover === 'tabloid' }, { x: right.x, y: qy + mm(5), w: right.w, h: quoteH - mm(6) }, { minSize: 12, maxLines: 6 });
+      c.fit(page, `«${pullText}»`, { ...s.pull, font: t.fonts.script, size: s.pull.size * 1.6, leading: 1.08, uppercase: t.cover === 'tabloid' }, { x: right.x, y: qy + mm(5), w: right.w, h: quoteH - mm(6) }, { minSize: 14, maxLines: 5 });
     }
     c.flow(page, story, frames);
     folio(c, s, page, issue);
@@ -1313,6 +1312,7 @@ function essayPages(c: Composer, s: Styles, issue: Issue, section: { heading: st
     let top = TOP;
     if (first) {
       kicker(c, s, page, 'Очерк', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
+      flourish(c, s, page, 'из первых уст');
       const used = c.fit(page, section.heading, { ...s.headline, size: 48 }, { x: MARGIN, y: TOP + mm(8), w: CONTENT.w, h: mm(30) }, { minSize: 24, maxLines: 2 });
       top = TOP + mm(18) + used;
     }

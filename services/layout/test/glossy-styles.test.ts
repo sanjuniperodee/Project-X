@@ -315,3 +315,32 @@ describe('Cover Me games for the guests', () => {
     expect(doc.warnings.join(' ')).not.toContain('Игры для гостей');
   });
 });
+
+describe('Cover Me games: the AI quiz and the words of the search', () => {
+  it('prints the AI’s quiz when it is sound and falls back to the answers when it is not', () => {
+    const quiz = Array.from({ length: 5 }, (_, i) => ({ question: `Вопрос ИИ ${i + 1}?`, options: [`Верно ${i}`, `Мимо ${i}`, `Совсем мимо ${i}`], answer: i % 3 }));
+    const text = (art: object) =>
+      build(withStyle('vogue'), { ...f.glossyDraft, art: { rubrics: [], tagline: '', horoscope: '', quiz: [], ...art } })
+        .pages.find((p) => p.kind === 'quiz')!
+        .elements.flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : []))
+        .join(' | ');
+    expect(text({ quiz })).toContain('Совсем мимо 4');
+    // Two options instead of three: not a quiz the page can print.
+    const broken = quiz.map((q) => ({ ...q, options: q.options.slice(0, 2) }));
+    expect(text({ quiz: broken })).not.toContain('Вопрос ИИ');
+  });
+
+  it('takes whole words and the longest word of a short favourite into the word search, never fragments', async () => {
+    const { puzzleWords } = await import('../src/templates/glossy-games');
+    const { Composer } = await import('../src/templates/template');
+    const source = withStyle('vogue');
+    const photos: PhotoLibrary = { get: (ref) => ({ key: `${ref.id}.jpg`, width: 900, height: 1200 }) };
+    const c = new Composer({ product: f.products.glossy, source, draft: f.glossyDraft, photos }, fonts);
+    const words = puzzleWords(c, { hero: 'Айгерим', occasion: '', eventDate: '', month: '', templateDraft: false, art: undefined }, ['Ураган', 'Стена']);
+    expect(words.slice(0, 4)).toEqual(['АЙГЕРИМ', 'АЛМАТЫ', 'УРАГАН', 'СТЕНА']);
+    expect(words).toContain('СМЕЛАЯ');
+    expect(words).toContain('БЕШБАРМАК');
+    expect(words).not.toContain('МАМИН');
+    expect(words).not.toContain('ФЛЭТ');
+  });
+});
