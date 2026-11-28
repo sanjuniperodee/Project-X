@@ -37,6 +37,13 @@ const product = Product.parse({
   ],
 } satisfies ProductInput);
 
+/** Same product with a demo question: before the deposit it shows the first pages. */
+const withDemo = Product.parse({
+  ...product,
+  steps: product.steps.map((s) => (s.id === 'hero' ? { ...s, fields: s.fields.map((f) => (f.id === 'name' ? { ...f, demo: true } : f)) } : s)),
+});
+let current: Product = product;
+
 const payments: CreatePaymentRequest[] = [];
 const bus = new InMemoryEventBus();
 const database = createDatabase(DATABASE_URL);
@@ -50,7 +57,7 @@ beforeAll(async () => {
   app = await buildProjectsApp({
     db: database.db,
     connectBus: async () => bus,
-    catalog: { product: async () => product },
+    catalog: { product: async () => current },
     payments: {
       createPayment: async (request): Promise<PaymentView> => {
         payments.push(request);
@@ -154,4 +161,29 @@ it('shows the issue from the current answers between the deposit and the submit'
   const again = await http('POST', `/projects/${editKey}/reopen`);
   expect(again.statusCode).toBe(409);
   expect(again.json().error.message).toMatch(/только один раз/);
+});
+
+it('before the deposit shows a demo once the demo questions are answered', async () => {
+  current = withDemo;
+  try {
+    const { editKey } = (
+      await http('POST', '/projects', {
+        productId: 'glossy',
+        subject: 'Асель',
+        selection: { formatId: 'basic', extras: {} },
+        customer: { name: 'Динара', phone: '+7 701 234 56 79' },
+      })
+    ).json();
+    const empty = await http('POST', `/projects/${editKey}/preview`);
+    expect(empty.statusCode).toBe(409);
+    expect(empty.json().error.message).toBe('Ответьте на демо-вопросы — и мы соберём первые страницы номера');
+
+    await http('PUT', `/projects/${editKey}/steps/hero`, { answers: { name: 'Асель' } });
+    const demo = await http('POST', `/projects/${editKey}/preview`);
+    expect(demo.statusCode).toBe(200);
+    expect(demo.json()).toMatchObject({ demo: true, totalPages: 1, fillerPages: 0, warnings: [] });
+    expect(demo.json().pages).toHaveLength(1);
+  } finally {
+    current = product;
+  }
 });

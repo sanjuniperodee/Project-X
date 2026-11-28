@@ -38,6 +38,14 @@ if has kaspi; then
   touch "$K/.env" && chmod 600 "$K/.env"
   grep -q '^TOKEN_SECRET_KEY=' "$K/.env" || echo "TOKEN_SECRET_KEY=$(secret 32)" >>"$K/.env"
   sed -i '/^PORT=/d' "$K/.env" && echo "PORT=$KASPI_PORT" >>"$K/.env"
+  # Kaspi raises the minimum Kaspi Pay app version from time to time; then every login fails at the phone step with
+  # "OldVersionToUpdate" (no SMS). Keep the version current (same as MyBooks/DoseWear): KASPI_APP_VERSION / _BUILD
+  # override it, an existing value is kept, otherwise the last known-good one is written.
+  current_version="$(grep '^APP_VERSION=' "$K/.env" | cut -d= -f2- || true)"
+  current_build="$(grep '^APP_BUILD=' "$K/.env" | cut -d= -f2- || true)"
+  sed -i -E '/^(APP_VERSION|APP_BUILD)=/d' "$K/.env"
+  echo "APP_VERSION=${KASPI_APP_VERSION:-${current_version:-26.1123}}" >>"$K/.env"
+  echo "APP_BUILD=${KASPI_APP_BUILD:-${current_build:-1124}}" >>"$K/.env"
   WEBHOOK_SECRET="$(getenv KASPI_WEBHOOK_SECRET)"
   [ -n "$WEBHOOK_SECRET" ] || { WEBHOOK_SECRET="$(secret 32)"; setenv KASPI_WEBHOOK_SECRET "$WEBHOOK_SECRET"; }
   printf '[{"url":"http://127.0.0.1:%s/webhooks/kaspi","events":["payment.success","payment.failed","payment.expired","payment.lost"],"secret":"%s"}]\n' "$PAYMENTS_PORT" "$WEBHOOK_SECRET" >"$K/webhooks.json"

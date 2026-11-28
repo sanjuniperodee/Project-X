@@ -18,6 +18,9 @@ const generator: DraftGenerator =
         model: config.AI_MODEL,
         // Token spend goes to the sales service, which keeps the studio's AI spend summary.
         onUsage: (usage) => void bus.publish('ai.llm_used', usage).catch((error: Error) => log.warn({ err: error }, 'usage not reported')),
+        onStyleIssues: (projectId, issues, stage) => {
+          if (issues.length > 0) log.info({ projectId, stage, issues: issues.map((x) => `${x.field}: ${x.problem}`) }, 'Draft style check');
+        },
       })
     : new TemplateDraftGenerator();
 service.addReadinessCheck({ name: 'nats', check: () => bus.ping() });

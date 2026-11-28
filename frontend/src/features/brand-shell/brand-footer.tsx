@@ -18,7 +18,11 @@ export function BrandFooter({ brand }: { brand: BrandDefinition }) {
             , {SITE.city}
           </p>
           <p className="opacity-70">
-            WhatsApp {SITE.whatsapp}. © {year}
+            WhatsApp{' '}
+            <a href={`https://wa.me/${SITE.whatsapp.replace(/\D/g, '')}`} className="underline underline-offset-4" target="_blank" rel="noreferrer">
+              {SITE.whatsapp}
+            </a>
+            . © {year}
           </p>
         </div>
       </Container>

@@ -103,6 +103,12 @@ export const CreateProjectRequest = z.object({
 export type CreateProjectRequest = z.infer<typeof CreateProjectRequest>;
 export type CreateProjectRequestInput = z.input<typeof CreateProjectRequest>;
 
+/** "Send me my orders": the links go to WhatsApp on this number, never into the response. */
+export const RequestOrderLinks = z.object({
+  phone: z.string().trim().min(10, 'Укажите номер телефона').max(24),
+});
+export type RequestOrderLinks = z.infer<typeof RequestOrderLinks>;
+
 export const SaveStepRequest = z.object({
   answers: StepAnswers,
 });

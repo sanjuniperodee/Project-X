@@ -260,10 +260,12 @@ export function CreateProjectForm({ product, copy }: { product: Product; copy: C
           </div>
         )}
         <Button type="submit" size="lg" loading={submitting} className="mt-6 w-full">
-          Создать проект
+          Оформить заказ
         </Button>
         <p className="mt-3 text-sm leading-relaxed text-muted">
-          Дальше откроется анкета. Предоплату можно внести сразу или после того, как заполните первые шаги.
+          {product.steps.some((step) => step.fields.some((field) => field.demo))
+            ? 'Дальше откроется кабинет заказа: можно сразу внести предоплату или сначала ответить на пару вопросов и посмотреть демо.'
+            : 'Дальше откроется анкета. Предоплату можно внести сразу или после того, как заполните первые шаги.'}
         </p>
       </aside>
     </form>

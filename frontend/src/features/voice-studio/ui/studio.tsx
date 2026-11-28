@@ -7,6 +7,8 @@ import {
   interviewFields,
   interviewProgress,
   isAnswered,
+  issueStyleField,
+  issueStyleOf,
   setAnswer,
   type Answers,
   type InterviewField,
@@ -20,6 +22,8 @@ import {
 import { browserApi } from '@/shared/api/browser';
 import { ApiError } from '@/shared/api/core';
 import { cn } from '@/shared/lib/cn';
+import { STYLE_ART } from '@/brands/style-art';
+import { StylePicker } from '../../questionnaire/style-picker';
 import { Orb } from '../orb/orb';
 import { BrowserSession } from '../session/browser';
 import { ElevenLabsSession } from '../session/elevenlabs';
@@ -114,6 +118,23 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
   const offerRef = useRef<OfferedChoice | null>(null);
   const chosenAt = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
+  // The style is chosen before the conversation (the editor never asks it): no style, no start button.
+  const styleTarget = useMemo(() => issueStyleField(product), [product]);
+  const style = issueStyleOf(product, project.answers);
+  const [pendingStyle, setPendingStyle] = useState<string | null>(null);
+  const pickStyle = async (value: string) => {
+    if (!styleTarget) return;
+    setPendingStyle(value);
+    setNotice(null);
+    try {
+      const { step, field } = styleTarget;
+      setProject(await browserApi.saveStep(editKey, step.id, { ...projectRef.current.answers[step.id], [field.id]: value }));
+    } catch (error) {
+      setNotice(error instanceof ApiError ? error.message : 'Не получилось сохранить стиль. Попробуйте ещё раз.');
+    } finally {
+      setPendingStyle(null);
+    }
+  };
   const [muted, setMuted] = useState(false);
   const [typing, setTyping] = useState(false);
   const [typedOnly, setTypedOnly] = useState(false);
@@ -607,9 +628,12 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
           <span className="font-display text-xl font-black">{product.name}</span>
           <span className="ml-3 text-sm text-muted">{project.subject}</span>
         </p>
-        <Link href={workspaceHref} className="shrink-0 rounded-full border border-line px-4 py-2 text-sm backdrop-blur-md transition-colors hover:bg-white/15">
-          {scene === 'intro' || scene === 'talk' ? 'Заполнить анкету самому' : 'К заказу'}
-        </Link>
+        {/* On the intro the way out sits under the main button: the top is for the product, not for leaving. */}
+        {scene !== 'intro' && (
+          <Link href={workspaceHref} className="shrink-0 rounded-full border border-line px-4 py-2 text-sm backdrop-blur-md transition-colors hover:bg-white/15">
+            {scene === 'talk' ? 'Заполнить анкету самому' : 'К заказу'}
+          </Link>
+        )}
       </header>
 
       {/* The orb: the whole stage while we talk, a small presence next to the finished issue. */}
@@ -640,8 +664,33 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
       </AnswersContext.Provider>
 
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-        {scene === 'intro' && (
-          <div className="voice-scene mt-auto flex flex-col items-center gap-6 px-5 pb-10 text-center sm:pb-14">
+        {scene === 'intro' && styleTarget && !style && (
+          <div className="voice-scene mt-auto flex flex-col items-center gap-5 px-4 pb-8 text-center sm:pb-12 lg:px-[19rem] xl:px-[22rem]">
+            <h1 className="max-w-3xl font-display text-[clamp(1.75rem,4.5vw,3.25rem)] leading-[1.04] font-black text-balance">
+              Сначала выберите {styleTarget.field.label.toLowerCase()}
+            </h1>
+            <p className="max-w-xl leading-relaxed text-pretty text-muted">От него зависят шрифты, цвета и обложка. Потом поговорим.</p>
+            {notice && <Notice>{notice}</Notice>}
+            <div className="w-full max-w-3xl">
+              <StylePicker
+                dark
+                compact
+                options={styleTarget.field.options}
+                pending={pendingStyle}
+                onPick={(value) => void pickStyle(value)}
+                Art={STYLE_ART[product.id]}
+                heroName={typeof project.answers.hero?.heroName === 'string' ? project.answers.hero.heroName : project.subject}
+                label={styleTarget.field.label}
+              />
+            </div>
+            <Link href={workspaceHref} className="rounded-full px-4 py-2.5 text-[15px] text-muted underline decoration-1 underline-offset-4 transition-colors hover:text-ink">
+              Заполнить анкету самому
+            </Link>
+          </div>
+        )}
+
+        {scene === 'intro' && (!styleTarget || style) && (
+          <div className="voice-scene mt-auto flex flex-col items-center gap-6 px-5 pb-10 text-center sm:pb-14 lg:px-[19rem] xl:px-[22rem]">
             <h1 className="max-w-3xl font-display text-[clamp(2rem,5vw,3.75rem)] leading-[1.02] font-black text-balance">
               {progress.answered > 0 ? 'Продолжим разговор' : 'Расскажите вслух, остальное сделаем мы'}
             </h1>
@@ -662,6 +711,9 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
             <p className="text-sm text-muted lg:hidden">
               Записано {progress.answered} из {progress.total}
             </p>
+            <Link href={workspaceHref} className="-mt-2 rounded-full px-4 py-2.5 text-[15px] text-muted underline decoration-1 underline-offset-4 transition-colors hover:text-ink">
+              Заполнить анкету самому
+            </Link>
           </div>
         )}
 

@@ -27,6 +27,16 @@ const inList = (statuses: readonly ProjectStatus[]) => inArray(projects.status, 
 export class DrizzleBackOfficeQueries implements BackOfficeQueries {
   constructor(private readonly db: Database) {}
 
+  async projectIdsByPhone(digits: string, limit: number): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(phoneDigits, digits), sql`${projects.status} <> 'cancelled'`))
+      .orderBy(desc(projects.updatedAt))
+      .limit(limit);
+    return rows.map((r) => r.id);
+  }
+
   async projects(query: AdminProjectQuery): Promise<AdminProjectPage> {
     const conditions: SQL[] = [];
     if (query.status?.length) conditions.push(inList(query.status));

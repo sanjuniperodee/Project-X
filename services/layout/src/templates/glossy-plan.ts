@@ -12,6 +12,9 @@ export type RubricId =
   | 'interview'
   | 'blitz'
   | 'tastes'
+  | 'bag'
+  | 'playlist'
+  | 'facts'
   | 'timeline'
   | 'thenNow'
   | 'people'
@@ -24,7 +27,26 @@ export type RubricId =
   | 'photos'
   | 'letter';
 
-const RUBRIC_IDS: readonly RubricId[] = ['dossier', 'interview', 'blitz', 'tastes', 'timeline', 'numbers', 'horoscope', 'thenNow', 'people', 'places', 'rules', 'friends', 'games', 'photos', 'letter'];
+const RUBRIC_IDS: readonly RubricId[] = [
+  'dossier',
+  'interview',
+  'blitz',
+  'tastes',
+  'bag',
+  'timeline',
+  'numbers',
+  'playlist',
+  'horoscope',
+  'thenNow',
+  'facts',
+  'people',
+  'places',
+  'rules',
+  'friends',
+  'games',
+  'photos',
+  'letter',
+];
 
 /** Reading order when the customer did not choose one. The customer's letter closes the issue. */
 export const DEFAULT_ORDER: readonly RubricId[] = RUBRIC_IDS;
@@ -35,6 +57,9 @@ export const RUBRIC_NAMES: Record<RubricId | 'album', string> = {
   interview: 'Большое интервью',
   blitz: 'Блиц',
   tastes: 'Любимое',
+  bag: 'Что в сумке',
+  playlist: 'Плейлист',
+  facts: 'Факты о герое',
   timeline: 'Хронология',
   thenNow: 'Тогда и сейчас',
   album: 'Семейный альбом',
@@ -110,10 +135,10 @@ export interface Plan {
 }
 
 /** Rubrics the template adds by itself: leaving one out is not worth a warning to the customer. */
-export const SILENT_DROPS: ReadonlySet<RubricId | 'album'> = new Set(['games']);
+export const SILENT_DROPS: ReadonlySet<RubricId | 'album'> = new Set(['games', 'bag', 'playlist', 'facts']);
 
 /** Optional rubrics to leave out first when the issue does not fit its format. */
-export const DROP_ORDER: ReadonlyArray<RubricId | 'album'> = ['games', 'album', 'places', 'blitz', 'people', 'horoscope', 'numbers'];
+export const DROP_ORDER: ReadonlyArray<RubricId | 'album'> = ['games', 'playlist', 'bag', 'album', 'facts', 'places', 'blitz', 'people', 'horoscope', 'numbers'];
 
 /**
  * Short, customer-facing hints: what would make the issue fuller, one per missing piece.

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { WizardStep } from './fields';
+import { WizardStep, type Field } from './fields';
 import { Tenge } from './money';
 
 export const ProductId = z.enum(['glossy', 'shezhire', 'boardgame']);
@@ -118,6 +118,30 @@ export function ownerSteps(product: Pick<Product, 'steps'>) {
 
 export function contributorSteps(product: Pick<Product, 'steps'>) {
   return product.steps.filter((s) => s.audience === 'contributor');
+}
+
+export const isIssueStyle = (field: Field): boolean =>
+  (field.type === 'choice' || field.type === 'select') && field.role === 'issueStyle';
+
+/**
+ * The product's style question (role `issueStyle`): the first thing the customer picks, before the questionnaire.
+ * Undefined for products without one.
+ */
+export function issueStyleField(product: Pick<Product, 'steps'>) {
+  for (const step of ownerSteps(product)) {
+    const field = step.fields.find(isIssueStyle);
+    if (field && (field.type === 'choice' || field.type === 'select')) return { step, field };
+  }
+  return undefined;
+}
+
+/** The chosen style value, or undefined while it is not chosen (or the product has no style question). */
+export function issueStyleOf(product: Pick<Product, 'steps'>, answers: Record<string, Record<string, unknown> | undefined>): string | undefined {
+  const target = issueStyleField(product);
+  if (!target) return undefined;
+  const raw = answers[target.step.id]?.[target.field.id];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === 'string' && target.field.options.some((o) => o.value === value) ? value : undefined;
 }
 
 /**

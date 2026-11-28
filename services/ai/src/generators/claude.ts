@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { DraftContent, MAGAZINE_RUBRICS, textToneOf, type EventPayload } from '@px/contracts';
+import { checkStyle, describeIssues, type StyleIssue } from '../domain/style-check';
 import { describeProject } from '../prompts/describe';
 import { PRODUCT_INSTRUCTIONS, revisionBrief, SYSTEM_PROMPT, toneBrief } from '../prompts/instructions';
 import type { DraftGenerator, DraftRequest } from './generator';
@@ -34,7 +35,7 @@ const DRAFT_JSON_SCHEMA = {
     art: {
       type: 'object',
       additionalProperties: false,
-      required: ['rubrics', 'tagline', 'horoscope', 'quiz'],
+      required: ['rubrics', 'tagline', 'horoscope', 'facts', 'quiz'],
       properties: {
         rubrics: {
           type: 'array',
@@ -47,6 +48,7 @@ const DRAFT_JSON_SCHEMA = {
         },
         tagline: { type: 'string' },
         horoscope: { type: 'string' },
+        facts: { type: 'array', items: { type: 'string' } },
         quiz: {
           type: 'array',
           items: {
@@ -67,15 +69,48 @@ export class ClaudeDraftGenerator implements DraftGenerator {
   private readonly model: string;
 
   private readonly onUsage?: (usage: EventPayload<'ai.llm_used'>) => void;
+  private readonly onStyleIssues?: (projectId: string, issues: StyleIssue[], stage: 'first' | 'corrected') => void;
 
-  constructor(options: { apiKey: string; model: string; onUsage?: (usage: EventPayload<'ai.llm_used'>) => void }) {
+  constructor(options: {
+    apiKey: string;
+    model: string;
+    onUsage?: (usage: EventPayload<'ai.llm_used'>) => void;
+    /** What the editorial check found in the first answer and what is left after the correction round. */
+    onStyleIssues?: (projectId: string, issues: StyleIssue[], stage: 'first' | 'corrected') => void;
+  }) {
     this.client = new Anthropic({ apiKey: options.apiKey, maxRetries: 3 });
     this.model = options.model;
     this.onUsage = options.onUsage;
+    this.onStyleIssues = options.onStyleIssues;
     this.id = `claude:${options.model}`;
   }
 
   async generate(request: DraftRequest): Promise<DraftContent> {
+    const prompt = draftPrompt(request);
+    const first = await this.call(request, [{ role: 'user', content: prompt }], request.revision ? 'revision' : 'draft');
+    if (request.product.id !== 'glossy') return first.draft;
+    // The magazine is checked against its editorial rules; one round of corrections when something slipped through.
+    const issues = checkStyle(first.draft, describeProject(request), { loudTitles: isTabloid(request) });
+    this.onStyleIssues?.(request.project.projectId, issues, 'first');
+    if (issues.length === 0) return first.draft;
+    const corrected = await this.call(
+      request,
+      [
+        { role: 'user', content: prompt },
+        { role: 'assistant', content: first.text },
+        { role: 'user', content: correctionPrompt(describeIssues(issues)) },
+      ],
+      'style-correction',
+    );
+    this.onStyleIssues?.(request.project.projectId, checkStyle(corrected.draft, describeProject(request), { loudTitles: isTabloid(request) }), 'corrected');
+    return corrected.draft;
+  }
+
+  private async call(
+    request: DraftRequest,
+    messages: Array<{ role: 'user' | 'assistant'; content: string }>,
+    purpose: string,
+  ): Promise<{ draft: DraftContent; text: string }> {
     const response = await this.client.beta.messages.create({
       model: this.model,
       max_tokens: 16_000,
@@ -88,18 +123,13 @@ export class ClaudeDraftGenerator implements DraftGenerator {
         format: { type: 'json_schema', schema: DRAFT_JSON_SCHEMA },
       },
       system: SYSTEM_PROMPT,
-      messages: [
-        {
-          role: 'user',
-          content: draftPrompt(request),
-        },
-      ],
+      messages,
     });
 
     // The studio's AI spend (/admin/usage): every billed call, refused or not.
     this.onUsage?.({
       service: 'ai',
-      purpose: request.revision ? 'revision' : 'draft',
+      purpose,
       model: response.model,
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,
@@ -115,8 +145,20 @@ export class ClaudeDraftGenerator implements DraftGenerator {
     }
     const text = response.content.find((block) => block.type === 'text');
     if (!text || text.type !== 'text') throw new Error('Model returned no text block');
-    return DraftContent.parse(JSON.parse(text.text));
+    return { draft: DraftContent.parse(JSON.parse(text.text)), text: text.text };
   }
+}
+
+function isTabloid(request: DraftRequest): boolean {
+  return request.project.answers.hero?.tone === 'tabloid';
+}
+
+/** The second turn: what the check found, to be fixed in place without touching the rest. */
+export function correctionPrompt(issues: string): string {
+  return `Редактор проверил черновик по правилам <editorial_rules> и нашёл места, которые выдают текст «от нейросети»:
+${issues}
+
+Исправь только эти места и верни черновик целиком в той же структуре. Штамп замени конкретным фактом из материалов или просто убери фразу. Цитату, которой нет в материалах, перескажи без кавычек. Восклицания замени точкой. Остальной текст оставь дословно.`;
 }
 
 /** The user message: the product brief, the materials, the chosen tone and, for revisions, the previous draft. */

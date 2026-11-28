@@ -14,15 +14,26 @@ const Mockup3D = dynamic(() => loadMockup().then((m) => m.Mockup3D), {
   loading: () => <div aria-hidden className="aspect-square w-full animate-pulse rounded-card bg-ink/5 sm:aspect-[5/4]" />,
 });
 
-type Mode = 'pages' | '3d';
+export type Mode = 'pages' | '3d';
 
 /**
  * Page previews of a layout, flat or as the printed product in 3D. `productId` defaults to the brand of the page.
  */
-export function LayoutPages({ pages, spreads, productId }: { pages: LayoutPage[]; spreads: boolean; productId?: ProductId }) {
+export function LayoutPages({
+  pages,
+  spreads,
+  productId,
+  initialMode = 'pages',
+}: {
+  pages: LayoutPage[];
+  spreads: boolean;
+  productId?: ProductId;
+  /** The demo opens on the 3D magazine: the printed thing with the customer's own cover. */
+  initialMode?: Mode;
+}) {
   const brand = useBrandId();
   const product = productId ?? brand ?? (spreads ? 'glossy' : 'boardgame');
-  const [mode, setMode] = useState<Mode>('pages');
+  const [mode, setMode] = useState<Mode>(initialMode);
   const tabs: Array<{ id: Mode; label: string }> = [
     { id: 'pages', label: spreads ? 'Развороты' : 'Страницы' },
     { id: '3d', label: '3D' },
@@ -61,10 +72,9 @@ function FlatPages({ pages, spreads }: { pages: LayoutPage[]; spreads: boolean }
   const groups = spreads ? toSpreads(pages) : pages.map((p) => [p]);
   const [index, setIndex] = useState(0);
   const current = groups[Math.min(index, groups.length - 1)] ?? [];
-  const label =
-    current.length > 1
-      ? `Страницы ${current[0]!.number}–${current.at(-1)!.number} из ${pages.length}`
-      : `Страница ${current[0]?.number ?? 0} из ${pages.length}`;
+  // Positions, not page numbers: a demo shows a few pages picked from the whole issue.
+  const first = groups.slice(0, Math.min(index, groups.length - 1)).reduce((n, g) => n + g.length, 0) + 1;
+  const label = current.length > 1 ? `Страницы ${first}–${first + current.length - 1} из ${pages.length}` : `Страница ${first} из ${pages.length}`;
 
   return (
     <div className="flex flex-col gap-5">

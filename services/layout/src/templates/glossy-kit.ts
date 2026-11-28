@@ -39,6 +39,8 @@ export function styles(t: GlossyTheme, scale: number) {
   const serifBoost = f.serif.startsWith('cormorant') ? 1.18 : 1;
   return {
     t,
+    /** What is left of the issue's decoration (see GlossyTheme.restraint): spent page by page in reading order. */
+    budget: { script: t.restraint.script, stickers: t.restraint.stickers },
     body,
     lede: { font: f.serif, size: 13 * scale * serifBoost, leading: 1.42, color: t.ink, paragraphSpacing: 6 } satisfies TextStyle,
     question: { font: f.sansBold, size: 9.4 * scale, leading: 1.4, color: t.accent } satisfies TextStyle,

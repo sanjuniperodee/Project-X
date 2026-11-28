@@ -463,6 +463,26 @@ export class ProjectService {
     return project;
   }
 
+  /**
+   * "Send me my orders": the links go to WhatsApp on the orders' own phone (sales sends them), so the answer is the
+   * same whether or not there are orders — nobody learns anything about a number that is not theirs. One request per
+   * number in 10 minutes.
+   */
+  async requestLinks(phone: string, now = Date.now()): Promise<void> {
+    const digits = phoneDigitsOf(phone);
+    if (!digits) throw AppError.validation({ phone: 'Номер в формате +7 7XX XXX XX XX' });
+    const last = this.linkRequests.get(digits);
+    if (last && now - last < 10 * 60_000) return;
+    this.linkRequests.set(digits, now);
+    if (this.linkRequests.size > 5000) this.linkRequests.delete(this.linkRequests.keys().next().value!);
+
+    const projectIds = await this.deps.queries.projectIdsByPhone(digits, 10);
+    if (!projectIds.length) return;
+    await this.deps.repository.transaction((tx) => tx.enqueue(createEnvelope('projects.links_requested', { phone: digits, projectIds })));
+  }
+
+  private readonly linkRequests = new Map<string, number>();
+
   private async lock(tx: ProjectTransaction, by: { id: string } | { editKey: string }): Promise<Project> {
     const project = await tx.lock(by);
     if (!project) throw AppError.notFound('Проект');
@@ -539,4 +559,12 @@ function toLayoutView(layout: Layout): LayoutView {
     createdAt: layout.createdAt.toISOString(),
     decidedAt: layout.decidedAt?.toISOString() ?? null,
   };
+}
+
+/** Kazakhstan numbers as digits with the country code: "8 701 123 45 67", "+7 (701) 123-45-67" → "77011234567". */
+function phoneDigitsOf(raw: string): string | null {
+  let d = raw.replace(/\D/g, '');
+  if (d.length === 10) d = `7${d}`;
+  if (d.length === 11 && d.startsWith('8')) d = `7${d.slice(1)}`;
+  return /^7\d{10}$/.test(d) ? d : null;
 }

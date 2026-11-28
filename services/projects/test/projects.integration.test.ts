@@ -288,3 +288,31 @@ describe('studio back office', () => {
     expect(view.notes[1].author).toBe('Аня');
   });
 });
+
+describe('order links by phone', () => {
+  it('queues the links for WhatsApp, says the same for unknown numbers, and limits repeats', async () => {
+    await http('POST', '/projects', {
+      productId: 'glossy',
+      subject: 'Сауле',
+      selection: { formatId: 'basic', extras: {} },
+      customer: { name: 'Асем', phone: '+7 705 111 22 33' },
+    });
+    const before = bus.published.filter((e) => e.type === 'projects.links_requested').length;
+
+    const known = await http('POST', '/projects/links', { phone: '8 (705) 111-22-33' });
+    expect(known.statusCode).toBe(202);
+    const unknown = await http('POST', '/projects/links', { phone: '+7 777 000 00 01' });
+    expect(unknown.statusCode).toBe(202);
+    expect(unknown.json()).toEqual(known.json());
+    await http('POST', '/projects/links', { phone: '+77051112233' }); // within 10 minutes: no second message
+    await settle();
+
+    const sent = bus.published.filter((e) => e.type === 'projects.links_requested').slice(before);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.data).toMatchObject({ phone: '77051112233' });
+    expect((sent[0]!.data as { projectIds: string[] }).projectIds).toHaveLength(1);
+
+    const bad = await http('POST', '/projects/links', { phone: '12345678901234' });
+    expect(bad.statusCode).toBe(422);
+  });
+});

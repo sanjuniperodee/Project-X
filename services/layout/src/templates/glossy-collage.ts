@@ -1,6 +1,6 @@
 import { luminance } from '../domain/color';
 import { A4, BLEED, mm, type PhotoRef } from '../domain/document';
-import { aura, countLockup, figure, hasFigure, label, lockup, rng, sprinkle } from './glossy-decor';
+import { countLockup, figure, hasFigure, label, lockup, rng, sprinkle } from './glossy-decor';
 import { plural } from './glossy-kit';
 import { BOTTOM, CONTENT, folio, GUTTER, MARGIN, TOP, type Issue, type Styles } from './glossy-kit';
 import { tasteObject, type Taste } from './glossy-objects';
@@ -25,8 +25,6 @@ export function tastesCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, i
   const t = s.t;
   const page = c.addPage('tastes', A4, t.soft);
   const glow = t.cover === 'tabloid' ? t.card : t.accent;
-  aura(page, A4.w * 0.9, mm(30), mm(95), glow, 0.28);
-  aura(page, mm(10), A4.h * 0.78, mm(85), glow, 0.2);
   let top = TOP;
   if (first) {
     const used = lockup(c, s, page, 'Любимое', 'навсегда', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { maxSize: 92 });
@@ -74,7 +72,6 @@ export function numbersCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, 
   const used = countLockup(c, s, page, 'Top', String(facts.length), [plural(facts.length, ['факт', 'факта', 'фактов']), 'о тебе'], { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(60) }, { color: t.onDark, countColor: hot, size: 92 });
   const sub = subtitle(c, s, page, r.title, TOP + used + mm(2), t.onDark, CONTENT.w * 0.5);
   const top = TOP + used + sub + mm(8);
-  aura(page, A4.w / 2, A4.h * 0.66, mm(118), hot, flat ? 0.3 : 0.55);
   const col = mm(47);
   const fw = A4.w - 2 * MARGIN - 2 * col + mm(10);
   figure(c, s, page, photo, { x: (A4.w - fw) / 2, y: top + mm(4), w: fw, h: A4.h + BLEED - top - mm(4) + (hasFigure(photo) ? 0 : -BLEED - BOTTOM - mm(6)) });
@@ -100,7 +97,6 @@ export function wordsCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, wo
   const t = s.t;
   const page = c.addPage('words', A4, t.accent);
   const second = t.cover === 'tabloid' ? t.soft : t.cover === 'noir' ? t.paper : t.ink;
-  aura(page, A4.w / 2, A4.h * 0.62, mm(120), t.onAccent, 0.2);
   const used = lockup(c, s, page, 'Одним', 'словом', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { color: t.onAccent, scriptColor: second, maxSize: 96 });
   const sub = subtitle(c, s, page, `Друзья описали ${issue.hero} — каждому дали одно слово`, TOP + used + mm(1), t.onAccent);
   const top = TOP + used + sub + mm(10);

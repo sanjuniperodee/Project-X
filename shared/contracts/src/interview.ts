@@ -1,5 +1,5 @@
 import type { Answers, Field, LeafField, ListField, StepAnswers, WizardStep } from './fields';
-import { ownerSteps, type Product } from './products';
+import { isIssueStyle, ownerSteps, type Product } from './products';
 import { validateStep } from './validation';
 
 /**
@@ -32,7 +32,8 @@ type ProductSteps = Pick<Product, 'steps'>;
 
 export function interviewFields(product: ProductSteps): InterviewField[] {
   return ownerSteps(product).flatMap((step) =>
-    step.fields.map((field) => ({ path: `${step.id}.${field.id}`, step: { id: step.id, title: step.title, description: step.description }, field })),
+    // The style is picked up front, on its own screen (see `issueStyleField`), never asked in the interview.
+    step.fields.filter((field) => !isIssueStyle(field)).map((field) => ({ path: `${step.id}.${field.id}`, step: { id: step.id, title: step.title, description: step.description }, field })),
   );
 }
 

@@ -236,6 +236,17 @@ it('notifies the customer about a paid deposit with workspace and invite links, 
   expect(sent.some((m) => m.chatId === '77770000001' && /Предоплата/.test(m.text))).toBe(true);
 });
 
+it('sends the links to all orders of a phone when the customer asks on the site', async () => {
+  const event = createEnvelope('projects.links_requested', { phone: '77015556677', projectIds: ['p1'] });
+  await bus.publishEnvelope(event);
+  await bus.publishEnvelope(event); // redelivery
+  await bus.drain();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.chatId).toBe('77015556677');
+  expect(sent[0]!.text).toMatch(/аши заказы/);
+  expect(sent[0]!.text).toContain('https://coverme.test/p/edit-p1');
+});
+
 it('ignores replayed old events', async () => {
   const old = { ...createEnvelope('projects.status_changed', { projectId: 'p1', productId: 'glossy', from: 'deposit_paid', to: 'in_design' }), occurredAt: '2020-01-01T00:00:00.000Z' };
   await bus.publishEnvelope(old);

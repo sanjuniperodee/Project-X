@@ -1,7 +1,8 @@
 /**
  * The sample issue shown on the landing: real pages typeset by the layout service
  * (template glossy-magazine@5, style «Глянец») from a demo questionnaire, rasterised from the print PDF.
- * Photos: Unsplash (Unsplash License). Regenerate the files when the template changes.
+ * Photos: Unsplash (Unsplash License), one hero where the free photos allow. Regenerate the files when the template
+ * changes: `services/layout/scripts/sample.ts <out> --photos <dir> --only glossy`, then the PDF pages at 910×1287.
  */
 export interface SamplePage {
   number: number;
@@ -16,23 +17,23 @@ const RUBRICS = [
   'Досье',
   'Большое интервью',
   'Большое интервью',
-  'Вкусы героя',
+  'Блиц',
+  'Любимое',
+  'Что в сумке',
   'Хронология',
   'В цифрах',
+  'Плейлист',
   'Гороскоп номера',
-  'Тогда и сейчас',
+  'Факты о герое',
   'Правила жизни',
   'Говорят друзья',
-  'Говорят друзья',
-  'Говорят друзья',
-  'Говорят друзья',
   'Одним словом',
-  'Очерк',
+  'Глазами друзей',
   'Тест для гостей',
   'Филворд',
   'Фотосессия',
   'Фотосессия',
-  'Фотосессия',
+  'Письмо герою',
   'Задняя обложка',
 ];
 
@@ -42,7 +43,7 @@ export const SAMPLE_PAGE_SIZE = { width: 910, height: 1287 };
  * Bump when the files are regenerated: the image optimiser and browsers cache by URL, and the
  * file names stay the same.
  */
-const VERSION = 8;
+const VERSION = 9;
 
 export const SAMPLE_PAGES: SamplePage[] = RUBRICS.map((rubric, i) => ({
   number: i + 1,

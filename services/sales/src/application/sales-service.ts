@@ -6,6 +6,7 @@ import {
   type EventEnvelope,
   type PaymentKind,
   type ProductId,
+  PROJECT_STATUS_LABELS,
   ProjectStatus,
   type WhatsAppStatus,
 } from '@px/contracts';
@@ -400,6 +401,28 @@ export class SalesService {
     if ((to.data === 'deposit_paid' && event.data.from === 'draft') || to.data === 'paid') {
       await this.alertStudio(`💰 ${to.data === 'paid' ? 'Оплачен остаток' : 'Предоплата'}: «${product.name}» — ${project.subject}, ${project.customer.name}`);
     }
+  }
+
+  /** "Send me my orders" from the site: one message with every order's workspace link, to the orders' own phone. */
+  async handleLinksRequested(event: EventEnvelope<'projects.links_requested'>, now = new Date()) {
+    const { repository, projects, catalog, links, whatsapp, log } = this.deps;
+    if (!(await repository.markProcessed(event.id))) return;
+    if (now.getTime() - new Date(event.occurredAt).getTime() > STALE_EVENT_MS) return;
+    if (!whatsapp.enabled) return log.warn({ orders: event.data.projectIds.length }, 'order links requested, WhatsApp is off');
+
+    const lines: string[] = [];
+    let name = '';
+    for (const id of event.data.projectIds) {
+      const project = await projects.byId(id);
+      const product = await catalog.product(project.productId);
+      name ||= project.customer.name;
+      lines.push(`• ${product.name} «${project.subject}» — ${PROJECT_STATUS_LABELS[project.status]}\n${links.workspace(project.productId, project.editKey)}`);
+    }
+    if (!lines.length) return;
+    const conversation = await this.conversation(event.data.phone, name);
+    const hi = name.split(' ')[0] ? `${name.split(' ')[0]}, в` : 'В';
+    await this.send(conversation, 'system', `${hi}аши заказы — по ссылке каждый открывается там, где вы остановились:\n\n${lines.join('\n\n')}`);
+    await repository.update(conversation);
   }
 
   // ---------- Studio (/admin) ----------

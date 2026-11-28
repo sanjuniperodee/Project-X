@@ -65,6 +65,8 @@ export interface BackOfficeQueries {
   customers(query: { q?: string; productId?: ProductId; limit: number; offset: number }): Promise<CustomerPage>;
   notes(projectId: string): Promise<ProjectNote[]>;
   addNote(projectId: string, note: { text: string; author: string | null }): Promise<void>;
+  /** The customer's orders by phone digits ("77011234567"), newest first, cancelled ones left out. */
+  projectIdsByPhone(digits: string, limit: number): Promise<string[]>;
 }
 
 export interface CatalogGateway {

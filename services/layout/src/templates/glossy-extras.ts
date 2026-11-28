@@ -1,6 +1,6 @@
 import { A4, BLEED, mm, type Box, type PhotoRef } from '../domain/document';
 import type { Flowable } from '../domain/text';
-import { aura, label, lockup, motif, print, rng, scriptWord, sprinkle, tape, tilt } from './glossy-decor';
+import { label, lockup, motif, print, rng, scriptWord, sprinkle, tape, tilt } from './glossy-decor';
 import { CONTENT, folio, GUTTER, kicker, MARGIN, TOP, BOTTOM, type Issue, type Styles } from './glossy-kit';
 import { paragraphs, photoGrid, type Composer } from './template';
 
@@ -34,7 +34,6 @@ const INK = '#2b2622';
 export function blitzPage(c: Composer, s: Styles, issue: Issue, r: Rubric, items: Array<{ question: string; answer: string }>) {
   const t = s.t;
   const page = c.addPage('blitz', A4, t.soft);
-  aura(page, A4.w * 0.88, mm(34), mm(90), t.cover === 'tabloid' ? t.card : t.accent, 0.22);
   const top = poster(c, s, page, 'Блиц', 'без раздумий', r);
   const list = items.slice(0, 10);
   const rows = Math.ceil(list.length / 2);
@@ -84,7 +83,6 @@ export function peoplePages(c: Composer, s: Styles, issue: Issue, r: Rubric, peo
   const perPage = room ? 2 : 4;
   for (let start = 0; start < people.length; start += perPage) {
     const page = c.addPage('people', A4, t.soft);
-    aura(page, A4.w * 0.12, A4.h * 0.5, mm(95), t.cover === 'tabloid' ? t.card : t.accent, 0.16);
     const top = start === 0 ? poster(c, s, page, 'Близкий', 'круг', r) : TOP + mm(4);
     const group = people.slice(start, start + perPage);
     const area: Box = { x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top };
@@ -94,33 +92,33 @@ export function peoplePages(c: Composer, s: Styles, issue: Issue, r: Rubric, peo
     const cellH = (area.h - GUTTER * (rows - 1)) / rows;
     group.forEach((person, i) => {
       const index = start + i;
+      let ty0 = 0;
       const cellW = wide ? area.w : (area.w - GUTTER) / 2;
       const x = wide ? area.x : area.x + (i % 2) * (cellW + GUTTER);
       const y = area.y + (wide ? i : Math.floor(i / 2)) * (cellH + GUTTER);
       const angle = (index % 2 === 0 ? -1 : 1) * (2 + (index % 3));
-      const w = wide ? Math.min(cellW * 0.5, (cellH - mm(8)) / 1.145) : Math.min(cellW * 0.8, (cellH - mm(30)) / 1.145);
+      // Without a photo the words take the whole cell: a placeholder print with an initial reads as a template.
+      const w = !person.photo ? 0 : wide ? Math.min(cellW * 0.5, (cellH - mm(8)) / 1.145) : Math.min(cellW * 0.8, (cellH - mm(30)) / 1.145);
       const h = w * (0.055 + 0.89 + 0.2);
       // Wide rows alternate: the print on the left, then on the right.
       const flip = wide && index % 2 === 1;
       const cx = wide ? (flip ? x + cellW - w / 2 - mm(3) : x + w / 2 + mm(3)) : x + cellW / 2;
       const cy = y + h / 2 + mm(3);
       if (person.photo) print(c, s, page, person.photo, { cx, cy, w, angle, caption: person.name, ratio: 1, tape: true });
-      else {
-        // No photo: the print carries the initial.
-        tilt(page, angle, { x: cx, y: cy }, (layer) => {
-          layer.elements.push({ type: 'rect', box: { x: cx - w / 2 + mm(1.1), y: cy - h / 2 + mm(1.6), w, h }, fill: '#000000', opacity: 0.16 });
-          c.rect(layer, { x: cx - w / 2, y: cy - h / 2, w, h }, t.decor.print);
-          c.rect(layer, { x: cx - w * 0.445, y: cy - h / 2 + w * 0.055, w: w * 0.89, h: w * 0.89 }, t.accent);
-          c.fit(layer, person.name.charAt(0), { font: t.fonts.display, size: w * 0.5, leading: 1, color: t.onAccent, align: 'center', uppercase: true }, { x: cx - w * 0.445, y: cy - h / 2 + w * 0.055, w: w * 0.89, h: w * 0.89 }, { minSize: 30, maxLines: 1, verticalAlign: 'middle' });
-          c.fit(layer, person.name, { font: t.fonts.hand, size: w * 0.1, leading: 1, color: INK, align: 'center' }, { x: cx - w * 0.445, y: cy + h / 2 - w * 0.17, w: w * 0.89, h: w * 0.13 }, { minSize: 7, maxLines: 1, verticalAlign: 'middle' });
-        });
+      const textBox: Box = !person.photo
+        ? { x: x + mm(2), y: y + mm(4), w: cellW - mm(4), h: cellH - mm(6) }
+        : wide
+          ? { x: flip ? x : x + w + mm(14), y: y + mm(14), w: cellW - w - mm(16), h: cellH - mm(16) }
+          : { x: x + mm(3), y: y + h + mm(8), w: cellW - mm(6), h: cellH - h - mm(9) };
+      const align = wide || !person.photo ? ('left' as const) : ('center' as const);
+      if (!person.photo) {
+        c.line(page, { x: textBox.x, y: y }, { x: textBox.x + textBox.w, y }, t.ink, 0.6);
+        ty0 = textBox.y + c.fit(page, person.name, { ...s.headline, size: wide ? 42 : 30 }, { ...textBox, h: mm(28) }, { minSize: 16, maxLines: 2 }) + mm(3);
       }
-      const textBox: Box = wide ? { x: flip ? x : x + w + mm(14), y: y + mm(14), w: cellW - w - mm(16), h: cellH - mm(16) } : { x: x + mm(3), y: y + h + mm(8), w: cellW - mm(6), h: cellH - h - mm(9) };
-      const align = wide ? ('left' as const) : ('center' as const);
-      let ty = textBox.y;
-      if (wide) ty += c.fit(page, person.name, { ...s.headline, size: 42 }, { ...textBox, h: mm(34) }, { minSize: 18, maxLines: 2 }) + mm(3);
+      let ty = person.photo ? textBox.y : ty0;
+      if (wide && person.photo) ty += c.fit(page, person.name, { ...s.headline, size: 42 }, { ...textBox, h: mm(34) }, { minSize: 18, maxLines: 2 }) + mm(3);
       if (person.who) ty += c.fit(page, person.who, { ...s.label, color: t.kickerColor === 'ink' ? t.ink : t.accent, align }, { ...textBox, y: ty, h: mm(4) }, { minSize: 5, maxLines: 1 }) + mm(2.5);
-      if (person.about) c.fit(page, person.about, wide ? { ...s.lede, size: s.lede.size * 1.35 } : { ...s.body, size: s.body.size * 1.08, align }, { ...textBox, y: ty, h: textBox.y + textBox.h - ty }, { minSize: 7, maxLines: wide ? 10 : 4, verticalAlign: 'top' });
+      if (person.about) c.fit(page, person.about, wide || !person.photo ? { ...s.lede, size: s.lede.size * (wide ? 1.35 : 1.1) } : { ...s.body, size: s.body.size * 1.08, align }, { ...textBox, y: ty, h: textBox.y + textBox.h - ty }, { minSize: 7, maxLines: wide ? 10 : 4, verticalAlign: 'top' });
     });
     if (start === 0) motif(page, s, A4.w - MARGIN - mm(10), TOP + mm(30), mm(18), { angle: 14 });
     folio(c, s, page, issue);
@@ -136,10 +134,10 @@ export interface Place {
 /** «Места силы»: every place as a travel print with its name on a label and the story under it. */
 export function placesPages(c: Composer, s: Styles, issue: Issue, r: Rubric, places: Place[], room: boolean) {
   const t = s.t;
-  const perPage = room ? 1 : 2;
+  // Places without photos are a list of names and stories: one page holds them all.
+  const perPage = places.some((p) => p.photos.length > 0) ? (room ? 1 : 2) : 4;
   for (let start = 0; start < places.length; start += perPage) {
     const page = c.addPage('places', A4, t.soft);
-    aura(page, A4.w * 0.9, A4.h * 0.6, mm(100), t.cover === 'tabloid' ? t.card : t.accent, 0.16);
     const top = start === 0 ? poster(c, s, page, 'Места', 'силы', r) : TOP + mm(4);
     const group = places.slice(start, start + perPage);
     // A place alone on the last page takes the whole page rather than leaving half of it empty.
@@ -148,7 +146,7 @@ export function placesPages(c: Composer, s: Styles, issue: Issue, r: Rubric, pla
       const index = start + i;
       const y = top + i * (blockH + GUTTER);
       const [main, second] = place.photos;
-      const lone = group.length === 1;
+      const lone = group.length === 1 && Boolean(main);
       const textH = lone ? mm(64) : mm(34);
       let photoBottom = y;
       if (main) {
@@ -182,7 +180,6 @@ export function placesPages(c: Composer, s: Styles, issue: Issue, r: Rubric, pla
 export function albumPage(c: Composer, s: Styles, issue: Issue, r: Rubric, photos: PhotoRef[]) {
   const t = s.t;
   const page = c.addPage('album', A4, t.panel);
-  aura(page, A4.w * 0.85, A4.h * 0.35, mm(100), t.cover === 'tabloid' ? t.card : t.accent, 0.16);
   const top = poster(c, s, page, 'Семейный', 'альбом', r);
   const frame: Box = { x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top - mm(4) };
   const boxes = photoGrid(frame, photos.length, mm(5));
@@ -213,7 +210,6 @@ export function heroLetterPages(c: Composer, s: Styles, issue: Issue, r: Rubric,
   let first = true;
   while (first || !story.done) {
     const page = c.addPage('hero-letter', A4, t.soft);
-    aura(page, A4.w * 0.15, A4.h * 0.2, mm(95), t.cover === 'tabloid' ? t.card : t.accent, 0.18);
     const sheet = { x: (A4.w - sheetW) / 2, y: TOP + mm(first ? 16 : 2), w: sheetW, h: A4.h - BOTTOM - TOP - mm(first ? 22 : 8) };
     const x = sheet.x + mm(15);
     let textTop = sheet.y + mm(14);
@@ -329,8 +325,6 @@ interface QuoteColours {
 function centredQuotePage(c: Composer, s: Styles, quote: { text: string; author: string }, k: QuoteColours) {
   const t = s.t;
   const page = c.addPage('quote', A4, k.bg);
-  aura(page, A4.w * 0.1, A4.h * 0.12, mm(90), k.sticker, 0.16);
-  aura(page, A4.w * 0.92, A4.h * 0.9, mm(105), k.sticker, 0.2);
   const w = CONTENT.w - mm(24);
   const x = MARGIN + mm(12);
   c.fit(page, 'Цитата номера', { ...s.kicker, color: k.ink, align: 'center' }, { x, y: mm(70), w, h: mm(5) }, { minSize: 6, maxLines: 1 });

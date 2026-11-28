@@ -6,6 +6,9 @@ const RUBRICS = [
   { value: 'dossier', label: 'Досье' },
   { value: 'blitz', label: 'Блиц' },
   { value: 'tastes', label: 'Любимое' },
+  { value: 'bag', label: 'Что в сумке' },
+  { value: 'playlist', label: 'Плейлист' },
+  { value: 'facts', label: 'Факты о герое' },
   { value: 'timeline', label: 'Хронология' },
   { value: 'numbers', label: 'В цифрах' },
   { value: 'thenNow', label: 'Тогда и сейчас' },
@@ -83,12 +86,13 @@ export const glossy: ProductInput = {
       description: 'С этого начинается обложка.',
       audience: 'owner',
       fields: [
-        { id: 'heroName', type: 'text', label: 'Имя героя на обложке', placeholder: 'Айгерим', required: true },
+        { id: 'heroName', type: 'text', label: 'Имя героя на обложке', placeholder: 'Айгерим', required: true, demo: true },
         {
           id: 'occasion',
           type: 'select',
           label: 'Повод',
           required: true,
+          demo: true,
           options: [
             { value: 'birthday', label: 'День рождения' },
             { value: 'jubilee', label: 'Юбилей' },
@@ -104,8 +108,10 @@ export const glossy: ProductInput = {
         {
           id: 'tone',
           type: 'choice',
+          // Picked first, on its own screen before the questionnaire (and before the voice interview).
+          role: 'issueStyle',
           label: 'Стиль номера',
-          hint: 'От него зависит оформление: шрифты, цвета и обложка. Тон текстов выберете на следующем шаге.',
+          hint: 'От него зависит оформление: шрифты, цвета и обложка. Тон текстов выберете на шаге «Подача номера».',
           required: true,
           options: [
             { value: 'vogue', label: 'Глянец', description: 'Чёрно-белая классика, крупные портреты, цвет номера — из фото обложки' },
@@ -176,6 +182,7 @@ export const glossy: ProductInput = {
           label: 'Опишите героя тремя словами',
           placeholder: 'Смелая, смешная, упрямая',
           required: true,
+          demo: true,
         },
         {
           id: 'bestStory',
@@ -183,6 +190,7 @@ export const glossy: ProductInput = {
           label: 'Самая яркая история с героем',
           hint: 'Где это было, кто был рядом, чем закончилось.',
           required: true,
+          demo: true,
         },
         { id: 'achievements', type: 'textarea', label: 'Чем герой гордится', rows: 4 },
         { id: 'habits', type: 'textarea', label: 'Привычки, словечки и странности', rows: 4 },
@@ -224,6 +232,15 @@ export const glossy: ProductInput = {
         { id: 'film', type: 'text', label: 'Фильм или сериал', placeholder: '«Друзья»', maxLength: 80 },
         { id: 'place', type: 'text', label: 'Место', placeholder: 'Кок-Жайляу на рассвете', maxLength: 80 },
         { id: 'phrase', type: 'text', label: 'Фраза, которую все от неё слышат', placeholder: 'Ну давайте уже!', maxLength: 120 },
+        {
+          id: 'playlist',
+          type: 'textarea',
+          label: 'Песни на повторе',
+          hint: 'По одной в строке: «Исполнитель — песня». Из них соберём страницу «Что играет в наушниках».',
+          placeholder: 'Ninety One — Mooz\nЗемфира — Хочешь?',
+          rows: 3,
+          maxLength: 600,
+        },
       ],
     },
     {
@@ -339,6 +356,7 @@ export const glossy: ProductInput = {
           label: 'Портрет для обложки',
           hint: 'Вертикальный кадр, лицо крупно, без сильных фильтров.',
           required: true,
+          demo: true,
           max: 3,
         },
         { id: 'childhood', type: 'photos', label: 'Детские фото', hint: 'Для рубрик «Тогда и сейчас» и «Семейный альбом».', max: 12 },
