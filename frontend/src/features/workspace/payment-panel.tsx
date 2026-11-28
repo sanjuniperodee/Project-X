@@ -7,11 +7,10 @@ import { ApiError } from '@/shared/api/core';
 import { Button } from '@/shared/ui/button';
 import { Notice } from '@/shared/ui/notice';
 
-export function PaymentPanel({ editKey, project, confirming }: { editKey: string; project: ProjectView; confirming: boolean }) {
+/** Leaves for the payment page; `pending` is the payment on its way, `error` what went wrong. */
+export function useCheckout(editKey: string) {
   const [pending, setPending] = useState<PaymentKind | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { quote, status } = project;
-
   async function pay(kind: PaymentKind) {
     setError(null);
     setPending(kind);
@@ -23,6 +22,12 @@ export function PaymentPanel({ editKey, project, confirming }: { editKey: string
       setError(e instanceof ApiError ? e.message : 'Не удалось перейти к оплате. Попробуйте ещё раз.');
     }
   }
+  return { pending, error, pay };
+}
+
+export function PaymentPanel({ editKey, project, confirming }: { editKey: string; project: ProjectView; confirming: boolean }) {
+  const { pending, error, pay } = useCheckout(editKey);
+  const { quote, status } = project;
 
   return (
     <section id="payment" className="scroll-mt-6 rounded-card border border-line bg-surface p-5" aria-labelledby="payment-title">

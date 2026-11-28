@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isEditable,
   isStepComplete,
@@ -11,6 +11,7 @@ import {
   type Product,
   type ProjectView,
   type StepAnswers,
+  type WizardStep,
 } from '@px/contracts';
 import { browserApi } from '@/shared/api/browser';
 import { ApiError } from '@/shared/api/core';
@@ -26,6 +27,7 @@ import { IssuePreview } from './issue-preview';
 import { History } from './history';
 import { InvitePanel } from './invite-panel';
 import { LayoutReview } from './layout-review';
+import { NextAction } from './next-action';
 import { PaymentPanel } from './payment-panel';
 import { StatusTimeline } from './status-timeline';
 
@@ -39,6 +41,20 @@ export interface WorkspaceCopy {
 
 const POLL_INTERVAL = 2000;
 const POLL_ATTEMPTS = 15;
+
+const stepKey = (editKey: string) => `px:step:${editKey}`;
+
+/**
+ * Where the customer continues: the step they were on if it is still unfinished, otherwise the next unfinished one
+ * after it (then any unfinished one). A finished questionnaire opens where they left it.
+ */
+function resumeStep(steps: WizardStep[], answers: ProjectView['answers'], last: string | null): string {
+  const unfinished = (s: WizardStep) => !isStepComplete(s, answers[s.id]);
+  const at = steps.findIndex((s) => s.id === last);
+  if (at >= 0 && unfinished(steps[at]!)) return steps[at]!.id;
+  const next = steps.slice(at + 1).find(unfinished) ?? steps.find(unfinished);
+  return (next ?? steps[Math.max(at, 0)]!).id;
+}
 
 export function Workspace({
   editKey,
@@ -62,7 +78,9 @@ export function Workspace({
   const router = useRouter();
   const [project, setProject] = useState(initialProject);
   const steps = useMemo(() => ownerSteps(product), [product]);
-  const [activeId, setActiveId] = useState(steps[0]!.id);
+  // The server render opens the first unfinished step; the browser then restores the step the customer was on.
+  const [activeId, setActiveId] = useState(() => resumeStep(steps, initialProject.answers, null));
+  const restored = useRef(false);
   const [submitErrors, setSubmitErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
@@ -79,12 +97,50 @@ export function Workspace({
   const completed = steps.filter((s) => isStepComplete(s, project.answers[s.id]));
   const incomplete = steps.filter((s) => !completed.includes(s));
 
-  /** Moves to a step and brings the questionnaire's top into view (no jump when it is already there). */
+  /** Moves to a step and brings the questionnaire's top into view (no jump when it is already in the upper part). */
   const goToStep = useCallback((id: string) => {
     setActiveId(id);
     const top = document.getElementById('questionnaire')?.getBoundingClientRect().top ?? 0;
-    if (top < 0) focusAction('questionnaire', { block: 'start', highlight: false });
+    if (top < 0 || top > window.innerHeight * 0.35) focusAction('questionnaire', { block: 'start', highlight: false });
   }, []);
+
+  // The page remounts on every refresh (payment polling, coming back later): reopen the step the customer was on,
+  // or the next one when they finished it. Then remember each step they open.
+  useEffect(() => {
+    if (restored.current) {
+      try {
+        localStorage.setItem(stepKey(editKey), activeId);
+      } catch {
+        // Storage is blocked: the first unfinished step opens instead.
+      }
+      return;
+    }
+    restored.current = true;
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem(stepKey(editKey));
+    } catch {
+      // Same as above.
+    }
+    if (last) setActiveId(resumeStep(steps, project.answers, last));
+    // Only on mount and on step changes; answers are read as they were when the page opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, editKey, steps]);
+
+  /** Opens the step to continue with and scrolls to it. */
+  const continueQuestionnaire = useCallback(() => {
+    setActiveId((current) => resumeStep(steps, project.answers, current));
+    focusAction('questionnaire', { block: 'start', highlight: false });
+  }, [steps, project.answers]);
+
+  // Keep the active step visible in the scrolling step bar on phones.
+  const stepBar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = stepBar.current;
+    const tab = bar?.querySelector<HTMLElement>(`[data-step="${activeId}"]`);
+    if (!bar || !tab) return;
+    bar.scrollTo({ left: tab.offsetLeft - (bar.clientWidth - tab.clientWidth) / 2, behavior: 'smooth' });
+  }, [activeId]);
 
   // Payment is confirmed asynchronously (provider → payments → event → projects); poll until it lands.
   const awaitingStatus = returnedFrom === 'deposit' ? 'draft' : returnedFrom === 'balance' ? 'awaiting_approval' : null;
@@ -100,10 +156,33 @@ export function Workspace({
     return () => clearTimeout(t);
   }, [confirming, attempts, router]);
 
-  // Back from paying the deposit: the next thing is the questionnaire (and the preview above it).
+  // Back from paying the deposit: straight to the step to continue with, not the top of the page.
+  const [justPaid, setJustPaid] = useState(false);
   useEffect(() => {
-    if (returnedFrom === 'deposit' && project.status === 'deposit_paid') focusAction('issue-preview', { block: 'start' });
+    if (returnedFrom === 'deposit' && project.status === 'deposit_paid') {
+      setJustPaid(true);
+      continueQuestionnaire();
+    }
+    // Once, when the deposit lands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [returnedFrom, project.status]);
+
+  // Waiting for the deposit (paid in Kaspi, by the bot's invoice or by the studio): notice it without a reload.
+  useEffect(() => {
+    if (project.status !== 'draft') return;
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
+      const fresh = await browserApi.project(editKey).catch(() => null);
+      if (fresh && fresh.status !== 'draft') {
+        setProject(fresh);
+        if (fresh.status === 'deposit_paid') {
+          setJustPaid(true);
+          continueQuestionnaire();
+        }
+      }
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [project.status, editKey, continueQuestionnaire]);
 
   /** Layout decisions move the customer on: approved → the pay button; changes requested → the status at the top. */
   const onLayoutChange = useCallback((updated: ProjectView) => {
@@ -166,11 +245,11 @@ export function Workspace({
   const stepErrors = useMemo(() => scopeErrors(submitErrors, active.id), [submitErrors, active.id]);
 
   return (
-    <div className="flex flex-col gap-14">
-      <header className="flex flex-col gap-8">
-        <h1 className="font-display text-4xl leading-tight font-semibold sm:text-5xl">{copy.title}</h1>
+    <div className="flex flex-col gap-8 sm:gap-14">
+      <header className="flex flex-col gap-5 sm:gap-8">
+        <h1 className="font-display text-3xl leading-tight font-semibold sm:text-5xl">{copy.title}</h1>
         <StatusTimeline status={project.status} />
-        {confirmedStatus === project.status && (
+        {confirmedStatus === project.status && confirmedStatus !== 'deposit_paid' && (
           <Notice tone="success" title="Оплата получена">
             Спасибо! Мы прислали подтверждение в WhatsApp.
           </Notice>
@@ -182,10 +261,24 @@ export function Workspace({
         )}
       </header>
 
+      <NextAction
+        editKey={editKey}
+        project={project}
+        done={completed.length}
+        total={steps.length}
+        resumeTitle={(steps.find((s) => s.id === resumeStep(steps, project.answers, activeId)) ?? active).title}
+        confirming={confirming && attempts < POLL_ATTEMPTS}
+        justPaid={justPaid || confirmedStatus === project.status}
+        voiceHref={voiceHref}
+        onContinue={continueQuestionnaire}
+        onReview={() => focusAction('issue-preview', { block: 'start' })}
+      />
+
+      {/* On phones the voice studio is one line in the card above: this banner would push the questions a screen down. */}
       {editable && (
         <Link
           href={voiceHref}
-          className="group flex flex-wrap items-center justify-between gap-x-8 gap-y-3 rounded-card bg-ink px-6 py-5 text-bg transition-opacity hover:opacity-90"
+          className="group hidden flex-wrap items-center sm:flex justify-between gap-x-8 gap-y-3 rounded-card bg-ink px-6 py-5 text-bg transition-opacity hover:opacity-90"
         >
           <span>
             <span className="block font-display text-2xl font-semibold">Не хочется печатать? Расскажите голосом</span>
@@ -210,12 +303,6 @@ export function Workspace({
       )}
       {/* Before the first layout the draft shows what the texts will be; after it, the layout says it all. */}
       {project.draft && !project.layout && <DraftPreview draft={project.draft} cardsTitle={copy.draftCardsTitle} />}
-      {/* Until the submit: the issue from the customer's own answers (or how to unlock it before the deposit). */}
-      {editable && !project.layout?.status?.match(/pending|approved/) && (
-        <div id="issue-preview" className="scroll-mt-6">
-          <IssuePreview editKey={editKey} project={project} />
-        </div>
-      )}
 
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         <section id="questionnaire" aria-labelledby="questionnaire-title" className="min-w-0 scroll-mt-6">
@@ -224,7 +311,12 @@ export function Workspace({
           </h2>
           {editable ? (
             <>
-          <nav aria-label="Шаги анкеты" className="relative -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          {/* Sticky on the way down a long step: where am I, what is done, jump anywhere. */}
+          <nav
+            ref={stepBar}
+            aria-label="Шаги анкеты"
+            className="sticky top-0 z-20 -mx-4 overflow-x-auto bg-bg/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-bg/85 sm:mx-0 sm:px-0"
+          >
             <ol className="flex min-w-max gap-2 border-b border-line sm:min-w-0 sm:flex-wrap">
               {steps.map((step, i) => {
                 const isActive = step.id === active.id;
@@ -234,6 +326,7 @@ export function Workspace({
                   <li key={step.id}>
                     <button
                       type="button"
+                      data-step={step.id}
                       onClick={() => goToStep(step.id)}
                       aria-current={isActive ? 'step' : undefined}
                       className={cn(
@@ -259,8 +352,15 @@ export function Workspace({
             </ol>
           </nav>
 
-          <div className="mt-8">
-            <h3 className="font-display text-3xl font-semibold">{active.title}</h3>
+          <div className="mt-6 sm:mt-8">
+            {justPaid && (
+              <p className="mb-3 text-[15px] font-medium text-success">✓ Предоплата получена — продолжайте с этого раздела.</p>
+            )}
+            <p className="text-sm text-muted">
+              Шаг {activeIndex + 1} из {steps.length}
+              {completed.includes(active) && ' · заполнен'}
+            </p>
+            <h3 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{active.title}</h3>
             {active.description && <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">{active.description}</p>}
             <div className="mt-8">
               <StepForm
@@ -274,17 +374,37 @@ export function Workspace({
             </div>
           </div>
 
-          <div className="mt-10 flex flex-wrap items-center justify-between gap-4">
+          {/* The next step is the main action of every step: filled, large, full width on phones. Back stays quiet. */}
+          <div className="mt-10 flex flex-col-reverse gap-4 sm:flex-row sm:items-center sm:justify-between">
             {activeIndex > 0 ? (
-              <Button variant="ghost" onClick={() => goToStep(steps[activeIndex - 1]!.id)}>
-                Назад: {steps[activeIndex - 1]!.title}
+              <Button variant="ghost" className="self-start" onClick={() => goToStep(steps[activeIndex - 1]!.id)}>
+                ← Назад: {steps[activeIndex - 1]!.title}
               </Button>
             ) : (
-              <span />
+              <span className="hidden sm:block" />
             )}
-            {activeIndex < steps.length - 1 && (
-              <Button variant="secondary" onClick={() => goToStep(steps[activeIndex + 1]!.id)}>
-                Дальше: {steps[activeIndex + 1]!.title}
+            {activeIndex < steps.length - 1 ? (
+              <Button size="lg" className="w-full justify-between! gap-6 whitespace-normal! sm:w-auto" onClick={() => goToStep(steps[activeIndex + 1]!.id)}>
+                <span className="text-left">
+                  <span className="block text-xs font-normal opacity-75">
+                    Шаг {activeIndex + 2} из {steps.length}
+                  </span>
+                  Дальше: {steps[activeIndex + 1]!.title}
+                </span>
+                <span aria-hidden className="text-2xl leading-none">
+                  →
+                </span>
+              </Button>
+            ) : (
+              <Button
+                size="lg"
+                className="w-full justify-between! gap-6 whitespace-normal! sm:w-auto"
+                onClick={() => focusAction(project.status === 'draft' ? 'payment' : 'issue-preview', { block: 'start' })}
+              >
+                {project.status === 'draft' ? 'Готово — к предоплате' : 'Проверить превью и отправить'}
+                <span aria-hidden className="text-2xl leading-none">
+                  ↓
+                </span>
               </Button>
             )}
           </div>
@@ -319,8 +439,15 @@ export function Workspace({
             </div>
           )}
 
+          {/* Fill in → look through the issue built from the answers → send. Before the deposit: how to unlock it. */}
+          {editable && !project.layout?.status?.match(/pending|approved/) && (
+            <div id="issue-preview" className="mt-12 scroll-mt-16">
+              <IssuePreview editKey={editKey} project={project} />
+            </div>
+          )}
+
           {editable && (
-            <div id="submit-card" className="mt-12 scroll-mt-6 rounded-card border-2 border-ink p-6">
+            <div id="submit-card" className="mt-8 scroll-mt-16 rounded-card border-2 border-ink p-6">
               <h3 className="font-display text-2xl font-semibold">
                 {completed.length === steps.length ? 'Всё готово к отправке' : `Заполнено ${completed.length} из ${steps.length}`}
               </h3>

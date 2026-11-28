@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProductId, ProjectPreview, ProjectView } from '@px/contracts';
 import { browserApi } from '@/shared/api/browser';
 import { ApiError } from '@/shared/api/core';
+import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui/button';
 import { Notice } from '@/shared/ui/notice';
 import { LayoutPages } from './layout-pages';
@@ -20,6 +21,7 @@ export function IssuePreview({ editKey, project }: { editKey: string; project: P
   const [basis, setBasis] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showPages, setShowPages] = useState(false);
   const started = useRef(false);
   const noun = NOUN[project.productId];
 
@@ -100,9 +102,15 @@ export function IssuePreview({ editKey, project }: { editKey: string; project: P
         </div>
       )}
       {preview && (
-        <div className="mt-6">
-          <LayoutPages pages={preview.pages} spreads={READ_AS_SPREADS[project.productId]} />
-        </div>
+        <>
+          {/* On phones the pages fold away: they are a long scroll between the last question and the send button. */}
+          <Button variant="secondary" className="mt-5 w-full lg:hidden" aria-expanded={showPages} onClick={() => setShowPages((v) => !v)}>
+            {showPages ? 'Свернуть страницы' : `Листать страницы (${preview.pages.length})`}
+          </Button>
+          <div className={cn('mt-6', !showPages && 'hidden lg:block')}>
+            <LayoutPages pages={preview.pages} spreads={READ_AS_SPREADS[project.productId]} />
+          </div>
+        </>
       )}
     </section>
   );

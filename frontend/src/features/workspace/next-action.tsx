@@ -1,0 +1,140 @@
+'use client';
+
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { formatTenge, type ProjectView } from '@px/contracts';
+import { Button } from '@/shared/ui/button';
+import { Notice } from '@/shared/ui/notice';
+import { useCheckout } from './payment-panel';
+
+/**
+ * The one thing to do now, right under the title: on a phone the rest of the workspace is a long scroll, so the
+ * customer never has to hunt for the pay button or for the step where they stopped.
+ */
+export function NextAction({
+  editKey,
+  project,
+  done,
+  total,
+  resumeTitle,
+  confirming,
+  justPaid,
+  voiceHref,
+  onContinue,
+  onReview,
+}: {
+  editKey: string;
+  project: ProjectView;
+  /** Questionnaire sections filled in, of `total`. */
+  done: number;
+  total: number;
+  /** The section the customer continues with. */
+  resumeTitle: string;
+  confirming: boolean;
+  justPaid: boolean;
+  voiceHref: string;
+  onContinue: () => void;
+  onReview: () => void;
+}) {
+  const { pending, error, pay } = useCheckout(editKey);
+  const { quote, status, layout } = project;
+  const due = quote.total - project.paidAmount;
+
+  let eyebrow = 'Сейчас';
+  let title: string;
+  let text: string | null = null;
+  let action: ReactNode = null;
+  let secondary: ReactNode = null;
+  let progress: number | null = null;
+
+  if (confirming) {
+    title = 'Подтверждаем оплату…';
+    text = 'Обычно несколько секунд — страница обновится сама.';
+  } else if (status === 'draft') {
+    title = `Предоплата ${formatTenge(quote.deposit)}`;
+    text = 'После неё откроются превью и отправка анкеты. Отвечать на вопросы можно уже сейчас — всё сохранится.';
+    action = (
+      <Button id="pay-deposit-top" size="lg" className="w-full sm:w-auto" loading={pending === 'deposit'} onClick={() => void pay('deposit')}>
+        Оплатить предоплату {formatTenge(quote.deposit)}
+      </Button>
+    );
+    secondary = (
+      <Button variant="ghost" className="w-full sm:w-auto" onClick={onContinue}>
+        {done > 0 ? `Продолжить анкету: «${resumeTitle}»` : 'Сначала заполнить анкету'}
+      </Button>
+    );
+  } else if (status === 'deposit_paid') {
+    if (justPaid) eyebrow = 'Предоплата получена ✓';
+    progress = total ? done / total : 0;
+    if (done < total) {
+      title = `Анкета: заполнено ${done} из ${total}`;
+      text = done > 0 ? `Продолжайте с раздела «${resumeTitle}» — ответы сохраняются сами.` : 'Ответы сохраняются сами — можно делать перерывы.';
+      action = (
+        <Button size="lg" className="w-full justify-between! gap-4 whitespace-normal! sm:w-auto" onClick={onContinue}>
+          <span className="text-left">{done > 0 ? `Продолжить: ${resumeTitle}` : `Начать: ${resumeTitle}`}</span>
+          <span aria-hidden className="text-2xl leading-none">
+            →
+          </span>
+        </Button>
+      );
+    } else {
+      title = 'Анкета заполнена';
+      text = 'Пролистайте превью и отправьте материалы в работу.';
+      action = (
+        <Button size="lg" className="w-full justify-between! gap-4 sm:w-auto" onClick={onReview}>
+          Проверить превью и отправить
+          <span aria-hidden className="text-2xl leading-none">
+            ↓
+          </span>
+        </Button>
+      );
+    }
+    secondary = (
+      <Link href={voiceHref} className="text-[15px] font-medium underline decoration-2 underline-offset-4 sm:hidden">
+        Или расскажите голосом — редактор сам заполнит анкету
+      </Link>
+    );
+  } else if (status === 'awaiting_approval' && layout?.status === 'pending') {
+    title = 'Макет готов — посмотрите его';
+    text = 'Согласуйте или попросите правки. После согласования — оплата остатка и печать.';
+    action = (
+      <Button size="lg" className="w-full sm:w-auto" onClick={() => document.getElementById('layout')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+        Посмотреть макет ↓
+      </Button>
+    );
+  } else if (status === 'awaiting_approval' && layout?.status === 'approved' && due > 0) {
+    title = 'Макет согласован';
+    text = 'Осталось оплатить — и отправляем в печать.';
+    action = (
+      <Button size="lg" className="w-full sm:w-auto" loading={pending === 'balance'} onClick={() => void pay('balance')}>
+        Оплатить остаток {formatTenge(due)}
+      </Button>
+    );
+  } else {
+    return null;
+  }
+
+  return (
+    <section aria-label="Что дальше" className="rounded-card border-2 border-ink bg-surface p-5 sm:p-6">
+      <p className="text-xs font-semibold tracking-wide text-muted uppercase">{eyebrow}</p>
+      <h2 className="mt-1 font-display text-xl font-semibold sm:text-2xl">{title}</h2>
+      {progress !== null && (
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-ink/10" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total}>
+          <div className="h-full rounded-full bg-ink transition-[width] duration-500" style={{ width: `${Math.round(progress * 100)}%` }} />
+        </div>
+      )}
+      {text && <p className="mt-2 max-w-[62ch] leading-relaxed text-muted">{text}</p>}
+      {(action || secondary) && (
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          {action}
+          {secondary}
+        </div>
+      )}
+      {error && (
+        <div className="mt-3">
+          <Notice tone="danger">{error}</Notice>
+        </div>
+      )}
+    </section>
+  );
+}
