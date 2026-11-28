@@ -6,6 +6,8 @@ export async function loadCoverFonts(): Promise<CoverFonts> {
   const family = (variable: string, fallback: string) => css.getPropertyValue(variable).trim() || fallback;
   const fonts: CoverFonts = {
     playfair: family('--font-playfair', 'serif'),
+    bodoni: family('--font-bodoni', 'serif'),
+    prata: family('--font-prata', 'serif'),
     inter: family('--font-inter-tight', 'sans-serif'),
     dela: family('--font-dela', 'sans-serif'),
     oswald: family('--font-oswald', 'sans-serif'),
@@ -15,6 +17,9 @@ export async function loadCoverFonts(): Promise<CoverFonts> {
   const faces = [
     `900 16px ${fonts.playfair}`,
     `italic 900 16px ${fonts.playfair}`,
+    `italic 400 16px ${fonts.playfair}`,
+    `700 16px ${fonts.bodoni}`,
+    `400 16px ${fonts.prata}`,
     `400 16px ${fonts.inter}`,
     `600 16px ${fonts.inter}`,
     `700 16px ${fonts.inter}`,

@@ -16,57 +16,69 @@ const CTA = 'Собрать журнал';
 const RUBRICS = [
   {
     page: 4,
+    title: 'Авторы номера',
+    answer: 'Друзья, которые прислали истории',
+    result: 'Как в настоящем журнале: портреты и одно слово от каждого',
+  },
+  {
+    page: 5,
     title: 'Досье',
     answer: 'Дата рождения, город и чем занимается',
     result: 'Страница-анкета с портретом и знаком зодиака',
   },
   {
-    page: 5,
+    page: 6,
     title: 'Большое интервью',
     answer: 'Самая яркая история, детство, мечта',
-    result: 'Разворот с фото и очерком на две колонки',
+    result: 'Cover story с буквицей и цитатой на полях',
   },
   {
-    page: 7,
+    page: 8,
     title: 'Вкусы героя',
     answer: 'Любимая еда, музыка, место и коронная фраза',
     result: 'Рубрика в духе модных журналов',
   },
   {
-    page: 8,
+    page: 9,
+    title: 'Быстрые вопросы',
+    answer: 'Короткие ответы из анкеты',
+    result: 'Блиц, как в видеоинтервью модных журналов',
+  },
+  {
+    page: 10,
     title: 'Хронология',
     answer: 'Главные годы и фото того времени',
     result: 'Жизнь в датах — от рождения до сегодня',
   },
   {
-    page: 9,
+    page: 11,
     title: 'В цифрах',
     answer: '«17 стран», «0 опозданий на плов»',
     result: 'Инфографика на чёрном развороте',
   },
   {
-    page: 10,
+    page: 12,
     title: 'Гороскоп номера',
     answer: 'Дата рождения — и больше ничего',
     result: 'Шуточный гороскоп, который пишет ИИ про вашего человека',
   },
   {
-    page: 12,
+    page: 14,
     title: 'Правила жизни',
     answer: 'Принципы, по которым живёт герой',
     result: 'Нумерованный список и большой портрет',
   },
   {
-    page: 13,
+    page: 15,
     title: 'Говорят друзья',
     answer: 'Друзья пишут истории по вашей ссылке',
-    result: 'У каждого своя страница с фото и пожеланием',
+    result: 'Истории с фото и пожеланиями; в номере на 36 страниц — по странице на каждого',
   },
   {
-    page: 17,
+    page: 16,
     title: 'Одним словом',
     answer: 'Каждый друг описывает героя одним словом',
-    result: 'Плакат из слов на розовой странице',
+    result: 'Плакат из слов в цвете номера',
   },
 ] as const;
 
@@ -256,7 +268,7 @@ export function GlossyLanding({ product, href }: LandingProps) {
             <article className="flex flex-col gap-6 bg-white p-6 sm:p-8">
               <h3 className="text-xl font-semibold">Гороскоп, который пишется один раз</h3>
               <Image
-                src={samplePage(10).src}
+                src={samplePage(12).src}
                 alt="Страница гороскопа из примера номера"
                 width={SAMPLE_PAGE_SIZE.width}
                 height={SAMPLE_PAGE_SIZE.height}
@@ -293,7 +305,7 @@ export function GlossyLanding({ product, href }: LandingProps) {
               <p className="mt-3 w-fit rounded-lg rounded-tl-none bg-[#202c33] p-3 ring-1 ring-white/10">Уже написала! 😂</p>
             </div>
             <Image
-              src={samplePage(13).src}
+              src={samplePage(15).src}
               alt="Страница друга из примера номера"
               width={SAMPLE_PAGE_SIZE.width}
               height={SAMPLE_PAGE_SIZE.height}

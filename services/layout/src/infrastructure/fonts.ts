@@ -17,6 +17,11 @@ export const FONT_FILES: Record<FontKey, { package: string; file: string; fallba
   'playfair-italic': { package: 'playfair-display', file: '400Regular_Italic/PlayfairDisplay_400Regular_Italic.ttf', fallback: 'literata-italic' },
   'playfair-900': { package: 'playfair-display', file: '900Black/PlayfairDisplay_900Black.ttf', fallback: 'literata-600' },
   'playfair-900-italic': { package: 'playfair-display', file: '900Black_Italic/PlayfairDisplay_900Black_Italic.ttf', fallback: 'literata-italic' },
+  // Didones of the «Глянец» style. Bodoni Moda is Latin only (masthead, numerals): Cyrillic comes from Prata.
+  'bodoni-500': { package: 'bodoni-moda', file: '500Medium/BodoniModa_500Medium.ttf', fallback: 'prata-400' },
+  'bodoni-700': { package: 'bodoni-moda', file: '700Bold/BodoniModa_700Bold.ttf', fallback: 'prata-400' },
+  'bodoni-italic': { package: 'bodoni-moda', file: '400Regular_Italic/BodoniModa_400Regular_Italic.ttf', fallback: 'playfair-italic' },
+  'prata-400': { package: 'prata', file: '400Regular/Prata_400Regular.ttf', fallback: 'playfair-400' },
   'inter-400': { package: 'inter-tight', file: '400Regular/InterTight_400Regular.ttf' },
   'inter-600': { package: 'inter-tight', file: '600SemiBold/InterTight_600SemiBold.ttf' },
   'inter-700': { package: 'inter-tight', file: '700Bold/InterTight_700Bold.ttf' },

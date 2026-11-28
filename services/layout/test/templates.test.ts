@@ -35,7 +35,8 @@ describe('Cover Me', () => {
 
   it('puts the hero on the cover and every friend in the friends section', () => {
     const doc = build(f.glossySource(), f.glossyDraft);
-    expect(texts(doc, 'cover')).toContain('Айгерим');
+    // «Глянец» sets the cover star's name in capitals.
+    expect(texts(doc, 'cover')).toContain('АЙГЕРИМ');
     const friends = texts(doc, 'friends');
     expect(friends).toContain('Әсел Нұрланқызы');
     expect(friends).toContain('Ерлан');
@@ -93,7 +94,8 @@ describe('Cover Me', () => {
       .pages.flatMap((p) => p.elements)
       .flatMap((e) => (e.type === 'text' ? e.lines : []))
       .find((l) => l.pieces[0]?.text === 'Она');
-    expect(styled?.style.font).toBe('inter-400');
+    // Running text of «Глянец» is the book serif, not the bold question style.
+    expect(styled?.style.font).toBe('literata-400');
   });
 
   it('builds the full format from a minimal questionnaire and tells the studio materials are short', () => {

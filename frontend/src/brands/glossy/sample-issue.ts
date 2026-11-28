@@ -1,6 +1,6 @@
 /**
  * The sample issue shown on the landing: real pages typeset by the layout service
- * (template glossy-magazine@3, style «Глянец») from a demo questionnaire, rasterised from the print PDF.
+ * (template glossy-magazine@4, style «Глянец») from a demo questionnaire, rasterised from the print PDF.
  * Photos: Unsplash (Unsplash License). Regenerate the files when the template changes.
  */
 export interface SamplePage {
@@ -13,26 +13,26 @@ const RUBRICS = [
   'Обложка',
   'Содержание',
   'Письмо редактора',
+  'Авторы номера',
   'Досье',
   'Большое интервью',
   'Большое интервью',
   'Вкусы героя',
+  'Быстрые вопросы',
   'Хронология',
   'В цифрах',
   'Гороскоп номера',
   'Тогда и сейчас',
   'Правила жизни',
   'Говорят друзья',
-  'Говорят друзья',
-  'Говорят друзья',
-  'Говорят друзья',
   'Одним словом',
   'Очерк',
   'Фотосессия',
   'Фотосессия',
-  'Фотосессия',
   'Пожелание друга',
   'Пожелания гостей',
+  'Пожелания гостей',
+  'Последний кадр',
   'Задняя обложка',
 ];
 

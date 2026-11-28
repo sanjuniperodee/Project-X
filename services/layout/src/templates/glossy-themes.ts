@@ -42,6 +42,8 @@ export interface GlossyTheme {
     sansSemi: FontKey;
     sansBold: FontKey;
     numeral: FontKey;
+    /** Running text: sans in most styles, a book serif in «Глянец». */
+    body: FontKey;
   };
   masthead: string;
   mastheadTracking: number;
@@ -49,45 +51,62 @@ export interface GlossyTheme {
   headlineTracking: number;
   /** Rubric labels as plain coloured text, or white text on an accent bar. */
   kicker: 'text' | 'bar';
+  /** Colour of text kickers: the accent, or ink with the accent kept for rules and details. */
+  kickerColor: 'accent' | 'ink';
+  /**
+   * Friends' wishes between photo pages: a coloured poster with a huge quote mark, or an
+   * editorial page — centred Didone type on paper, hairlines, like a fashion magazine.
+   */
+  quotes: 'poster' | 'editorial';
+  /** Articles open with a drop cap. */
+  dropCap: boolean;
   /** Single portraits on text pages: rectangles, or circles for the tender style. */
   portraitShape: 'rect' | 'circle';
   cover: 'classic' | 'tabloid' | 'airy' | 'noir';
 }
 
+/**
+ * «Глянец»: a high-fashion monthly. White paper, black Didone type, one colour used sparingly
+ * (taken from the cover photo), hairlines instead of bars, a book serif for reading.
+ */
 const VOGUE: GlossyTheme = {
   id: 'vogue',
   paper: '#ffffff',
-  ink: '#0a0a0a',
-  muted: '#6b6b6b',
-  hairline: '#d9d4d6',
-  accent: '#e4007c',
+  ink: '#111111',
+  muted: '#76706d',
+  hairline: '#dedad7',
+  accent: '#c8102e',
   onAccent: '#ffffff',
-  soft: '#fbe4ef',
-  panel: '#f3f1f2',
+  soft: '#f6f3f0',
+  panel: '#f6f3f0',
   card: '#ffffff',
-  dark: '#0a0a0a',
+  dark: '#111111',
   onDark: '#ffffff',
-  darkAccent: '#e4007c',
+  darkAccent: '#e8dfd6',
   darkRule: '#3a3a3a',
   onPhoto: '#ffffff',
   shadow: '#000000',
   fonts: {
-    masthead: 'playfair-900',
-    display: 'playfair-900',
-    displayItalic: 'playfair-900-italic',
+    masthead: 'bodoni-700',
+    display: 'prata-400',
+    displayItalic: 'bodoni-italic',
     serif: 'playfair-400',
-    serifBold: 'playfair-700',
+    serifBold: 'prata-400',
     serifItalic: 'playfair-italic',
     sans: 'inter-400',
     sansSemi: 'inter-600',
-    sansBold: 'inter-700',
-    numeral: 'playfair-900',
+    sansBold: 'inter-600',
+    numeral: 'bodoni-500',
+    body: 'literata-400',
   },
   masthead: 'COVER ME',
-  mastheadTracking: -1,
+  mastheadTracking: 0,
   headlineUppercase: false,
-  headlineTracking: 0,
+  headlineTracking: -0.2,
   kicker: 'text',
+  kickerColor: 'ink',
+  quotes: 'editorial',
+  dropCap: true,
   portraitShape: 'rect',
   cover: 'classic',
 };
@@ -120,12 +139,16 @@ const TABLOID: GlossyTheme = {
     sansSemi: 'inter-600',
     sansBold: 'inter-700',
     numeral: 'dela-400',
+    body: 'inter-400',
   },
   masthead: 'COVER ME',
   mastheadTracking: 0,
   headlineUppercase: true,
   headlineTracking: 0.4,
   kicker: 'bar',
+  kickerColor: 'accent',
+  quotes: 'poster',
+  dropCap: false,
   portraitShape: 'rect',
   cover: 'tabloid',
 };
@@ -158,12 +181,16 @@ const TENDER: GlossyTheme = {
     sansSemi: 'inter-600',
     sansBold: 'inter-600',
     numeral: 'cormorant-300-italic',
+    body: 'inter-400',
   },
   masthead: 'cover me',
   mastheadTracking: 0,
   headlineUppercase: false,
   headlineTracking: 0,
   kicker: 'text',
+  kickerColor: 'accent',
+  quotes: 'poster',
+  dropCap: true,
   portraitShape: 'circle',
   cover: 'airy',
 };
@@ -196,12 +223,16 @@ const NOIR: GlossyTheme = {
     sansSemi: 'inter-600',
     sansBold: 'inter-600',
     numeral: 'playfair-italic',
+    body: 'inter-400',
   },
   masthead: 'COVER ME',
   mastheadTracking: 9,
   headlineUppercase: true,
   headlineTracking: 1.6,
   kicker: 'text',
+  kickerColor: 'accent',
+  quotes: 'poster',
+  dropCap: true,
   portraitShape: 'rect',
   cover: 'noir',
 };
@@ -222,7 +253,8 @@ export function themeFor(style: string, coverVivid?: string): GlossyTheme {
   const hsl = rgbToHsl(hexToRgb(coverVivid));
   if (base.id === 'vogue') {
     const accent = accentFrom(hsl);
-    return { ...base, accent, darkAccent: hslToHex({ h: hsl.h, s: 0.85, l: 0.55 }), soft: hslToHex({ h: hsl.h, s: 0.6, l: 0.94 }) };
+    // The colour marks details only (exclusive line, rules, numbers); pages stay white and warm grey.
+    return { ...base, accent, soft: hslToHex({ h: hsl.h, s: 0.18, l: 0.955 }) };
   }
   // Tender: the same hue, powdered.
   const accent = hslToHex({ h: hsl.h, s: 0.35, l: 0.55 });

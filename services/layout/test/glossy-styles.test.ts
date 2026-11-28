@@ -72,7 +72,7 @@ describe('Cover Me styles', () => {
     };
     const doc = build(withStyle('vogue'), draft);
     expect(texts(doc, 'rules')).toContain('Кодекс');
-    expect(texts(doc, 'cover')).toContain('озера');
+    expect(texts(doc, 'cover').toLowerCase()).toContain('озера');
     expect(doc.pages.map((p) => p.kind)).toContain('horoscope');
     expect(texts(doc, 'horoscope')).toContain('Стрелец');
     // Without the AI the template words its own, still personal, titles.
@@ -148,7 +148,7 @@ describe('Cover Me back cover', () => {
     const back = build(source).pages.at(-1)!;
     expect(back.kind).toBe('back');
     expect(back.elements.some((e) => e.type === 'path' && e.d.length > 1000)).toBe(true);
-    expect(texts({ pages: [back] } as ReturnType<typeof build>)).toContain('Листайте номер онлайн');
+    expect(texts({ pages: [back] } as ReturnType<typeof build>).toLowerCase()).toContain('листайте номер онлайн');
     const plain = build(withStyle('vogue')).pages.at(-1)!;
     expect(plain.elements.some((e) => e.type === 'path')).toBe(false);
   });
@@ -169,5 +169,48 @@ describe('vivid colour of a photo', () => {
     const pixels = new Uint8Array(100 * 4);
     for (let i = 0; i < 100; i++) pixels.set([i * 2, i * 2, i * 2, 255], i * 4);
     expect(vividColor(pixels)).toBeNull();
+  });
+});
+
+describe('Cover Me editorial rubrics', () => {
+  const big = (style: string): LayoutSource => ({ ...withStyle(style), formatId: 'a4-36' });
+
+  it('fills a 36-page issue with contributors, quick questions and a last look before the back cover', () => {
+    const doc = build(big('vogue'));
+    expect(doc.pages).toHaveLength(36);
+    const kinds = doc.pages.map((p) => p.kind);
+    expect(kinds).toContain('contributors');
+    expect(kinds).toContain('quickfire');
+    expect(texts(doc, 'contributors')).toContain('Әсел Нұрланқызы');
+    // Without the AI's set, quick questions come from the hero's own short answers.
+    expect(texts(doc, 'quickfire')).toContain('Если страшно — значит, надо делать');
+    expect(texts(doc).toLowerCase()).toContain('последний кадр');
+    expect(kinds.at(-2)).toBe('photos');
+  });
+
+  it('takes the quick questions from the AI art direction when there are any', () => {
+    const quick = Array.from({ length: 6 }, (_, i) => ({ question: `Вопрос ${i + 1}?`, answer: `Ответ номер ${i + 1}` }));
+    const draft = { ...f.glossyDraft, art: { rubrics: [], tagline: '', horoscope: '', quickfire: quick } };
+    const doc = build(big('vogue'), draft);
+    expect(texts(doc, 'quickfire')).toContain('Ответ номер 6');
+    expect(texts(doc, 'quickfire')).not.toContain('Три слова о себе?');
+  });
+
+  it('gives every guest-book page its own question', () => {
+    const doc = build(big('noir'));
+    const pages = doc.pages.filter((p) => p.kind === 'wishes');
+    expect(pages.length).toBeGreaterThan(1);
+    const heads = pages.map((p) => texts({ pages: [p] } as ReturnType<typeof build>));
+    expect(new Set(heads).size).toBe(heads.length);
+  });
+
+  it('opens articles with a drop cap in «Глянец», not in «Таблоид»', () => {
+    const capped = (style: string) =>
+      build(withStyle(style))
+        .pages.filter((p) => p.kind === 'article')
+        .flatMap((p) => p.elements)
+        .some((e) => e.type === 'text' && e.lines.length === 1 && e.lines[0]!.style.size > 40 && /^\p{Lu}$/u.test(e.lines[0]!.pieces[0]?.text ?? ''));
+    expect(capped('vogue')).toBe(true);
+    expect(capped('tabloid')).toBe(false);
   });
 });

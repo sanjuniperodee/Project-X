@@ -34,7 +34,7 @@ const DRAFT_JSON_SCHEMA = {
     art: {
       type: 'object',
       additionalProperties: false,
-      required: ['rubrics', 'tagline', 'horoscope'],
+      required: ['rubrics', 'tagline', 'horoscope', 'quickfire'],
       properties: {
         rubrics: {
           type: 'array',
@@ -47,6 +47,15 @@ const DRAFT_JSON_SCHEMA = {
         },
         tagline: { type: 'string' },
         horoscope: { type: 'string' },
+        quickfire: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['question', 'answer'],
+            properties: { question: { type: 'string' }, answer: { type: 'string' } },
+          },
+        },
       },
     },
   },

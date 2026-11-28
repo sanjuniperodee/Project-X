@@ -1,10 +1,11 @@
 import { A4, BLEED, mm, type Box, type Page, type PhotoRef, type TextStyle } from '../domain/document';
 import { asPhotos, asText } from '../domain/materials';
-import type { Flowable, FontMetrics } from '../domain/text';
+import type { Flowable, FontMetrics, Story } from '../domain/text';
 import { backCover, coverPage, type CoverLine } from './glossy-covers';
 import {
   BOTTOM,
   CONTENT,
+  dropCap,
   folio,
   FULL_BLEED,
   GUTTER,
@@ -59,24 +60,36 @@ export const glossyTemplate: Template = {
   build(input: TemplateInput, metrics: FontMetrics) {
     const target = PAGE_COUNTS[input.source.formatId] ?? 24;
     // Long texts are set slightly smaller rather than spilling over the format's page count.
-    let result = buildMagazine(input, metrics, target, 1, false);
-    for (const scale of [0.93, 0.87]) {
+    let result = buildMagazine(input, metrics, target, { scale: 1, spacious: false, extras: false });
+    let scale = 1;
+    for (const next of [0.93, 0.87]) {
       if (result.corePages <= target) break;
-      result = buildMagazine(input, metrics, target, scale, false);
+      scale = next;
+      result = buildMagazine(input, metrics, target, { scale, spacious: false, extras: false });
     }
-    // 36 pages promise every friend a page of their own; a short 24-page issue gets them too when
-    // materials run short. Kept only when the issue still fits its format.
+    // Richer variants, kept when they still fit the format and leave no photo out: the extra
+    // rubrics (quick questions, contributors, last look) and a page of its own for every friend.
+    // 36 pages promise both; a short 24-page issue gets them when materials run short.
     const friendsCount = input.source.contributions.length;
-    const preferSpacious = target >= 36 && friendsCount > 0 && friendsCount <= 10;
-    if (friendsCount > 0 && (preferSpacious || result.spareGuestPages > 0)) {
-      const spacious = buildMagazine(input, metrics, target, 1, true);
-      if (spacious.composer.pages.length <= target) result = spacious;
+    const spaciousOk = friendsCount > 0 && friendsCount <= 10 && (target >= 36 || result.spareGuestPages > 0);
+    const variants = [
+      ...(spaciousOk ? [{ scale, spacious: true, extras: true }] : []),
+      { scale, spacious: false, extras: true },
+      ...(spaciousOk ? [{ scale, spacious: true, extras: false }] : []),
+    ];
+    for (const options of variants) {
+      const candidate = buildMagazine(input, metrics, target, options);
+      if (candidate.composer.pages.length <= target && candidate.droppedPhotos <= result.droppedPhotos) {
+        result = candidate;
+        break;
+      }
     }
     const { composer } = result;
     if (!PAGE_COUNTS[input.source.formatId]) composer.warn(`Неизвестный формат «${input.source.formatId}», свёрстано на 24 страницы`);
     if (composer.pages.length > target) {
       composer.warn(`Материалов больше, чем помещается в ${target} страниц: макет занял ${composer.pages.length}. Проверьте, не нужно ли сократить текст.`);
     }
+    if (result.droppedPhotos > 0) composer.warn(`Не поместилось ${result.droppedPhotos} фото из галереи`);
     return composer.document(result.title, glossyTemplate.id);
   },
 };
@@ -87,7 +100,15 @@ interface ContentsEntry {
   page: number;
 }
 
-function buildMagazine(input: TemplateInput, metrics: FontMetrics, target: number, scale: number, spacious: boolean) {
+interface BuildOptions {
+  scale: number;
+  /** A page of its own for every friend. */
+  spacious: boolean;
+  /** Quick questions, contributors and the last look. */
+  extras: boolean;
+}
+
+function buildMagazine(input: TemplateInput, metrics: FontMetrics, target: number, { scale, spacious, extras }: BuildOptions) {
   const c = new Composer(input, metrics);
   const m = c.materials;
   const hero = m.text('hero', 'heroName') || input.source.subject;
@@ -126,8 +147,20 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, target: numbe
   // 2–3. Contents and letter (contents are filled in at the end, when page numbers are known)
   const contentsPage = c.addPage('contents', A4, t.paper);
   const contentsPhoto = nextPhoto();
-  if (contentsPhoto) c.image(contentsPage, contentsPhoto, { x: A4.w * 0.56, y: -BLEED, w: A4.w * 0.44 + BLEED, h: A4.h + 2 * BLEED });
+  if (contentsPhoto) {
+    c.image(contentsPage, contentsPhoto, { x: A4.w * 0.56, y: -BLEED, w: A4.w * 0.44 + BLEED, h: A4.h + 2 * BLEED });
+    shade(c, s, contentsPage, A4.h - mm(40), A4.h + BLEED, 0.45, 'up');
+    c.fit(contentsPage, `${hero}. Фото из личного архива`, { ...s.folio, color: t.onPhoto }, { x: A4.w * 0.56 + mm(6), y: A4.h - mm(16), w: A4.w * 0.44 - mm(12), h: mm(4) }, { minSize: 5, maxLines: 1 });
+  }
   letterPage(c, s, issue, title, coverPhoto);
+
+  // Contributors: the friends who made the issue, like the masthead of a real magazine.
+  const friends = friendEntries(c);
+  if (extras && friends.length >= 2) {
+    const r = rubric(issue, 'contributors', { title: 'Авторы номера', deck: `Люди, которые знают ${issue.hero} лучше всех, и одно слово от каждого` });
+    mark(r.title, r.deck);
+    contributorsPage(c, s, issue, r, friends);
+  }
 
   // 4. Dossier
   if (hasDossier(c)) {
@@ -150,6 +183,14 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, target: numbe
     const r = rubric(issue, 'tastes', { title: `Что любит ${issue.hero}`, deck: `Без чего ${issue.hero} не представляет свою жизнь` });
     mark(r.title, 'Еда, музыка, места и коронная фраза');
     favoritesPage(c, s, issue, r, tastes);
+  }
+
+  // Quick questions: the AI's set, or one built from the answers.
+  const quick = quickfire(c, issue);
+  if (extras && quick.length >= 5) {
+    const r = rubric(issue, 'quickfire', { title: `${quick.length} ${plural(quick.length, ['быстрый вопрос', 'быстрых вопроса', 'быстрых вопросов'])}`, deck: `${issue.hero} отвечает не задумываясь` });
+    mark(r.title, r.deck);
+    quickfirePage(c, s, issue, r, quick);
   }
 
   // 7. Timeline
@@ -197,7 +238,6 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, target: numbe
   }
 
   // 12. Friends
-  const friends = friendEntries(c);
   if (friends.length > 0) {
     const r = rubric(issue, 'friends', { title: 'Говорят друзья' });
     mark(r.title, `${friends.length} ${plural(friends.length, ['история', 'истории', 'историй'])} из первых уст`);
@@ -216,32 +256,37 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, target: numbe
 
   const corePages = c.pages.length + 1; // + back cover
 
-  // 14. Photo story, quotes and the guest book fill the format up to its page count.
+  // 14. Photo story, quotes and the guest book fill the format up to its page count; the issue
+  // ends on a last full-bleed photo before the back cover.
   const quotes = friends.filter((f) => f.wish).map((f) => ({ text: f.wish, author: f.author }));
   const total = Math.max(target, roundToSignature(corePages + 1));
-  const remaining = [...owner, ...childhood, ...friends.flatMap((f) => f.photos)].filter((p) => !c.isUsed(p));
+  let remaining = [...owner, ...childhood, ...friends.flatMap((f) => f.photos)].filter((p) => !c.isUsed(p));
+  const lastLook = extras && remaining.length >= 3 ? remaining.find((p) => p.height > p.width && owner.includes(p)) : undefined;
+  if (lastLook) remaining = remaining.filter((p) => p !== lastLook);
   const guestPages = target >= 36 ? 2 : 1;
-  const free = Math.max(0, total - corePages - guestPages);
+  const free = Math.max(0, total - corePages - guestPages - (lastLook ? 1 : 0));
   const photosRubric = rubric(issue, 'photos', { title: 'Лучшие кадры' });
   if (free > 0 && remaining.length > 0) mark(photosRubric.title, 'Фотосессия');
-  photoStory(c, s, issue, photosRubric, remaining, quotes, free);
-  // The rest: guest book pages, with any wishes not used yet set between them.
+  const droppedPhotos = photoStory(c, s, issue, photosRubric, remaining, quotes, free);
+  // The rest: guest book pages, each with its own question, and any wishes not used yet between them.
   const before = c.pages.length;
+  const guests = rubric(issue, 'guests', { title: 'Пожелания гостей' });
   let guestBookCount = 0;
-  while (c.pages.length + 1 < total) {
-    if (guestBookCount > 0 && quotes.length > 0 && c.pages.length + 2 < total) quotePage(c, s, quotes.shift()!, c.pages.length % 2 === 0);
-    guestBookPage(c, s, issue, guestBookCount++ === 0);
+  while (c.pages.length + 1 + (lastLook ? 1 : 0) < total) {
+    if (guestBookCount > 0 && quotes.length > 0 && c.pages.length + 2 + (lastLook ? 1 : 0) < total) quotePage(c, s, quotes.shift()!, c.pages.length % 2 === 0);
+    guestBookPage(c, s, issue, guests.title, guestBookCount++);
   }
-  if (guestBookCount > 0) contents.push({ title: 'Пожелания гостей', note: 'Страницы для автографов на празднике', page: before + 1 });
+  if (guestBookCount > 0) contents.push({ title: guests.title, note: 'Страницы для автографов на празднике', page: before + 1 });
   if (guestBookCount > guestPages) {
     c.warn(`Материалов мало: ${guestBookCount} страниц отданы под пожелания гостей. Стоит попросить у клиента ещё фото, событий для хронологии или историй друзей.`);
   }
+  if (lastLook) lastLookPage(c, s, issue, lastLook);
 
   // 15. Back cover
   backCover(c, s, issue, m.text('favorites', 'phrase'), input.draft.cards.at(-1)?.title, input.source.issueUrl);
 
   fillContents(c, s, contentsPage, issue, contents);
-  return { composer: c, corePages, title, spareGuestPages: Math.max(0, guestBookCount - guestPages) };
+  return { composer: c, corePages, title, spareGuestPages: Math.max(0, guestBookCount - guestPages), droppedPhotos };
 }
 
 // ---------- Rubrics ----------
@@ -253,9 +298,12 @@ function letterPage(c: Composer, s: Styles, issue: Issue, title: string, portrai
   const headUsed = c.fit(page, title, { ...s.headline, size: 40 }, { x: MARGIN, y: TOP + mm(9), w: mm(150), h: mm(56) }, { minSize: 24, maxLines: 4 });
   let y = TOP + mm(9) + headUsed + mm(10);
   const lead = issue.templateDraft ? templateLetter(c, issue) : c.input.draft.lead;
-  const leadBox = { x: MARGIN, y, w: mm(112), h: mm(120) };
-  const { used } = c.text(page, paragraphs(lead).map((p) => ({ text: p, style: { ...s.lede, size: s.lede.size * 1.15, leading: 1.45 } })), leadBox);
-  y += used + mm(8);
+  const leadStyle: TextStyle = { ...s.lede, size: s.lede.size * 1.15, leading: 1.45 };
+  let leadBox = { x: MARGIN, y, w: mm(112), h: mm(120) };
+  const leadFlow = withDropCap(c, s, page, paragraphs(lead).map((p) => ({ text: p, style: leadStyle })), leadBox);
+  leadBox = leadFlow.frame;
+  const { used } = c.text(page, leadFlow.flowables, leadBox);
+  y = leadBox.y + used + mm(8);
   c.fit(page, 'С любовью,', { ...s.deck, size: 13 }, { x: MARGIN, y, w: mm(80), h: mm(7) }, { minSize: 9, maxLines: 1 });
   c.fit(page, 'редакция Cover Me', { font: t.fonts.displayItalic, size: 20, leading: 1.1, color: t.accent }, { x: MARGIN, y: y + mm(7), w: mm(90), h: mm(10) }, { minSize: 12, maxLines: 1 });
 
@@ -289,7 +337,7 @@ function fillContents(c: Composer, s: Styles, page: Page, issue: Issue, entries:
   const step = Math.min(mm(21), (A4.h - BOTTOM - mm(10) - (TOP + mm(40))) / Math.max(1, list.length));
   let y = TOP + mm(40);
   for (const entry of list) {
-    c.fit(page, String(entry.page).padStart(2, '0'), { font: t.fonts.numeral, size: 28, leading: 1, color: t.accent }, { x: MARGIN, y, w: mm(18), h: mm(11) }, { minSize: 16, maxLines: 1 });
+    c.fit(page, String(entry.page).padStart(2, '0'), { font: t.fonts.numeral, size: 28, leading: 1, color: s.kicker.color }, { x: MARGIN, y, w: mm(18), h: mm(11) }, { minSize: 16, maxLines: 1 });
     const used = c.fit(page, entry.title, { font: t.fonts.serifBold, size: 14, leading: 1.1, color: t.ink, uppercase: t.headlineUppercase }, { x: MARGIN + mm(20), y: y + mm(0.5), w: width - mm(20), h: mm(7) }, { minSize: 9, maxLines: 1 });
     c.fit(page, entry.note, { font: t.fonts.sans, size: 8, leading: 1.3, color: t.muted }, { x: MARGIN + mm(20), y: y + used + mm(1.5), w: width - mm(20), h: mm(5) }, { minSize: 6, maxLines: 1 });
     c.line(page, { x: MARGIN, y: y + step - mm(3) }, { x: MARGIN + width, y: y + step - mm(3) }, t.hairline, 0.5);
@@ -391,21 +439,24 @@ function interviewPages(
   const flowables = articleFlowables(section, s, issue.templateDraft);
   const pullText = pullQuote(c, section);
   const colW = (CONTENT.w - GUTTER) / 2;
-  const story = c.story(flowables, colW);
+  const fullHeight = c.measure(flowables, colW);
+  let story: Story | undefined;
   let first = true;
-  while (!story.done) {
+  while (!story?.done) {
     const page = c.addPage('article', A4, t.paper);
     let top = TOP;
     if (first) {
       kicker(c, s, page, 'Большое интервью', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
       const used = c.fit(page, opener ? r.title : issue.hero, { ...s.headline, size: 40 }, { x: MARGIN, y: TOP + mm(8), w: CONTENT.w, h: mm(30) }, { minSize: 22, maxLines: 2 });
-      c.rect(page, { x: MARGIN, y: TOP + mm(11) + used, w: mm(24), h: 2 }, t.accent);
+      c.rect(page, { x: MARGIN, y: TOP + mm(11) + used, w: mm(24), h: t.dropCap ? 0.8 : 2 }, t.accent);
+      // Credits under the headline, as in a magazine feature.
+      c.fit(page, `Текст: редакция Cover Me   ·   Фото: из личного архива ${issue.hero}`, { ...s.label, size: 6.5 }, { x: MARGIN + mm(30), y: TOP + mm(9.8) + used, w: CONTENT.w - mm(30), h: mm(4) }, { minSize: 5, maxLines: 1 });
       top = TOP + mm(18) + used;
     }
     let [left, right] = columns({ x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top }, 2, GUTTER) as [Box, Box];
     // A short interview leaves the page half empty: give its lower part to a photo.
-    if (first && story.remainingHeight < (left.h + right.h) * 0.5) {
-      const band = Math.min(mm(110), left.h - story.remainingHeight / 2 - mm(70));
+    if (first && fullHeight < (left.h + right.h) * 0.5) {
+      const band = Math.min(mm(110), left.h - fullHeight / 2 - mm(70));
       const photo = band > mm(60) ? spare() : undefined;
       if (photo) {
         c.image(page, photo, { x: -BLEED, y: A4.h - band, w: A4.w + 2 * BLEED, h: band + BLEED });
@@ -413,18 +464,38 @@ function interviewPages(
         right = { ...right, h: right.h - band - mm(6) + BOTTOM };
       }
     }
+    if (!story) {
+      const capped = withDropCap(c, s, page, flowables, left);
+      left = capped.frame;
+      story = c.story(capped.flowables, colW);
+    }
     const frames = [left, right];
     if (first && pullText) {
       const quoteH = mm(52);
       frames[1] = { ...right, h: right.h - quoteH - mm(4) };
       const qy = right.y + right.h - quoteH;
-      c.rect(page, { x: right.x, y: qy, w: right.w, h: 2 }, t.accent);
+      c.rect(page, { x: right.x, y: qy, w: right.w, h: t.dropCap ? 0.8 : 2 }, t.accent);
       c.fit(page, `«${pullText}»`, { ...s.pull, uppercase: t.cover === 'tabloid' }, { x: right.x, y: qy + mm(5), w: right.w, h: quoteH - mm(6) }, { minSize: 12, maxLines: 6 });
     }
     c.flow(page, story, frames);
     folio(c, s, page, issue);
     first = false;
   }
+}
+
+/**
+ * A drop cap on the first paragraph when the style has them: the first lines are set beside
+ * the letter, the rest of the paragraph continues at full width in the returned frame.
+ */
+function withDropCap(c: Composer, s: Styles, page: Page, flowables: Flowable[], frame: Box): { flowables: Flowable[]; frame: Box } {
+  const head = flowables[0];
+  if (!s.t.dropCap || !head) return { flowables, frame };
+  const { rest, used } = dropCap(c, s, page, head.text, head.style, frame);
+  if (!used) return { flowables, frame };
+  return {
+    flowables: [{ ...head, text: rest }, ...flowables.slice(1)],
+    frame: { ...frame, y: frame.y + used, h: frame.h - used },
+  };
 }
 
 /** Prose with a lede; "Question: answer" lines become Q&A only in drafts of the template generator. */
@@ -809,7 +880,7 @@ function essayPages(c: Composer, s: Styles, issue: Issue, section: { heading: st
 
 /**
  * Photo story: an opener page, then photo pages (1–4 photos each) with friends' wishes set as
- * quote pages evenly between them. Returns how many pages it used; never more than `free`.
+ * quote pages evenly between them; never more than `free` pages. Returns how many photos did not fit.
  */
 function photoStory(
   c: Composer,
@@ -821,7 +892,7 @@ function photoStory(
   free: number,
 ): number {
   const t = s.t;
-  if (free <= 0 || (photos.length === 0 && quotes.length === 0)) return 0;
+  if (free <= 0 || (photos.length === 0 && quotes.length === 0)) return photos.length;
   let used = 0;
   let rest = photos;
   if (photos.length > 0) {
@@ -878,8 +949,7 @@ function photoStory(
     }
     used++;
   }
-  if (cursor < rest.length) c.warn(`Не поместилось ${rest.length - cursor} фото из галереи`);
-  return used;
+  return rest.length - cursor;
 }
 
 /**
@@ -943,6 +1013,7 @@ function photoPage(c: Composer, s: Styles, issue: Issue, photos: PhotoRef[], fra
 
 function quotePage(c: Composer, s: Styles, quote: { text: string; author: string }, dark: boolean) {
   const t = s.t;
+  if (t.quotes === 'editorial') return editorialQuotePage(c, s, quote, dark);
   const bg = dark ? t.dark : t.accent;
   const text = dark ? t.onDark : t.onAccent;
   const mark = dark ? t.darkAccent : t.onAccent;
@@ -953,18 +1024,151 @@ function quotePage(c: Composer, s: Styles, quote: { text: string; author: string
   folio(c, s, page, undefined, undefined, dark ? t.darkRule : t.onAccent);
 }
 
-function guestBookPage(c: Composer, s: Styles, issue: Issue, first: boolean) {
+/** Each guest-book page asks its own question, so guests do not all write «С днём рождения!». */
+const GUEST_PROMPTS: Array<(hero: string) => { kicker: string; title: string; prompt: string; lines: 'ruled' | 'numbered' | 'frame' }> = [
+  (hero) => ({ kicker: 'Автографы', title: '', prompt: `Напишите ${hero} пару слов — этот журнал останется на годы`, lines: 'ruled' }),
+  (hero) => ({ kicker: 'Воспоминания', title: 'Та самая история', prompt: `Самый смешной случай с ${hero}, который нельзя забыть`, lines: 'ruled' }),
+  (hero) => ({ kicker: 'Прогноз', title: 'Ставки на год', prompt: `Что случится с ${hero} в ближайший год? Победителя наградят`, lines: 'numbered' }),
+  (hero) => ({ kicker: 'Портрет', title: 'По памяти', prompt: `Нарисуйте ${hero} — без подглядывания`, lines: 'frame' }),
+  (hero) => ({ kicker: 'Совет', title: 'Через десять лет', prompt: `Один совет, который пригодится ${hero} в будущем`, lines: 'ruled' }),
+];
+
+function guestBookPage(c: Composer, s: Styles, issue: Issue, title: string, index: number) {
   const t = s.t;
+  const { kicker: label, title: own, prompt, lines } = GUEST_PROMPTS[index % GUEST_PROMPTS.length]!(issue.hero);
   const page = c.addPage('wishes', A4, t.paper);
+  const editorial = t.quotes === 'editorial';
   const frame = { x: MARGIN, y: TOP, w: CONTENT.w, h: CONTENT.h - mm(6) };
-  c.rect(page, frame, undefined, { stroke: { color: t.accent, width: 1.2 } });
-  c.fit(page, first ? 'Автографы' : 'Продолжение', { ...s.kicker, align: 'center' }, { x: frame.x, y: frame.y + mm(12), w: frame.w, h: mm(5) }, { minSize: 6, maxLines: 1 });
-  c.fit(page, 'Пожелания гостей', { ...s.headline, size: 40, align: 'center' }, { x: frame.x + mm(10), y: frame.y + mm(20), w: frame.w - mm(20), h: mm(20) }, { minSize: 22, maxLines: 1 });
-  c.fit(page, `Напишите ${issue.hero} пару слов — этот журнал останется на годы`, { ...s.deck, size: 12, align: 'center', color: t.muted }, { x: frame.x + mm(16), y: frame.y + mm(42), w: frame.w - mm(32), h: mm(8) }, { minSize: 8, maxLines: 1 });
-  for (let y = frame.y + mm(66); y < frame.y + frame.h - mm(10); y += mm(13)) {
-    page.elements.push({ type: 'line', from: { x: frame.x + mm(12), y }, to: { x: frame.x + frame.w - mm(12), y }, color: t.hairline, width: 0.6, dash: [1.5, 2.5] });
+  if (editorial) {
+    // Hairlines top and bottom instead of a box: stationery of a fashion house.
+    c.line(page, { x: frame.x, y: frame.y }, { x: frame.x + frame.w, y: frame.y }, t.ink, 0.6);
+    c.line(page, { x: frame.x, y: frame.y + frame.h }, { x: frame.x + frame.w, y: frame.y + frame.h }, t.ink, 0.6);
+  } else c.rect(page, frame, undefined, { stroke: { color: t.accent, width: 1.2 } });
+  c.fit(page, label, { ...s.kicker, align: 'center' }, { x: frame.x, y: frame.y + mm(12), w: frame.w, h: mm(5) }, { minSize: 6, maxLines: 1 });
+  c.fit(page, own || title, { ...s.headline, size: 40, align: 'center' }, { x: frame.x + mm(10), y: frame.y + mm(20), w: frame.w - mm(20), h: mm(20) }, { minSize: 22, maxLines: 1 });
+  c.fit(page, prompt, { ...s.deck, size: 12, align: 'center', color: t.muted }, { x: frame.x + mm(16), y: frame.y + mm(42), w: frame.w - mm(32), h: mm(8) }, { minSize: 8, maxLines: 1 });
+  const from = frame.y + mm(66);
+  const to = frame.y + frame.h - mm(10);
+  if (lines === 'frame') {
+    c.rect(page, { x: frame.x + mm(22), y: from, w: frame.w - mm(44), h: to - from - mm(12) }, undefined, { stroke: { color: t.hairline, width: 0.8 } });
+    c.fit(page, 'подпись художника', { ...s.label, align: 'right' }, { x: frame.x + mm(22), y: to - mm(8), w: frame.w - mm(44), h: mm(4) }, { minSize: 5, maxLines: 1 });
+  } else {
+    let n = 1;
+    for (let y = from; y < to; y += mm(13)) {
+      const x0 = frame.x + mm(12);
+      if (lines === 'numbered') c.fit(page, String(n++).padStart(2, '0'), { font: t.fonts.numeral, size: 13, leading: 1, color: s.kicker.color }, { x: x0, y: y - mm(6), w: mm(10), h: mm(6) }, { minSize: 8, maxLines: 1 });
+      page.elements.push({ type: 'line', from: { x: x0 + (lines === 'numbered' ? mm(12) : 0), y }, to: { x: frame.x + frame.w - mm(12), y }, color: t.hairline, width: 0.6, dash: editorial ? undefined : [1.5, 2.5] });
+    }
   }
   folio(c, s, page, issue);
+}
+
+/** A friend's wish as a fashion-magazine page: centred Didone on paper (or ink), hairlines, a byline. */
+function editorialQuotePage(c: Composer, s: Styles, quote: { text: string; author: string }, dark: boolean) {
+  const t = s.t;
+  const bg = dark ? t.dark : t.paper;
+  const ink = dark ? t.onDark : t.ink;
+  const page = c.addPage('quote', A4, bg);
+  const w = CONTENT.w - mm(24);
+  const x = MARGIN + mm(12);
+  c.fit(page, 'Пожелание', { ...s.kicker, color: ink, align: 'center' }, { x, y: mm(70), w, h: mm(5) }, { minSize: 6, maxLines: 1 });
+  c.line(page, { x: A4.w / 2 - mm(10), y: mm(80) }, { x: A4.w / 2 + mm(10), y: mm(80) }, dark ? t.onDark : t.accent, 0.8);
+  const box = { x, y: mm(92), w, h: mm(120) };
+  const used = c.fit(page, `«${quote.text.replace(/^[«"]|[»"]$/g, '')}»`, { font: t.fonts.display, size: 40, leading: 1.14, color: ink, align: 'center' }, box, { minSize: 18, maxLines: 7 });
+  c.fit(page, quote.author, { ...s.kicker, color: dark ? t.darkAccent : t.muted, align: 'center', size: 8 }, { x, y: box.y + used + mm(12), w, h: mm(5) }, { minSize: 6, maxLines: 1 });
+  folio(c, s, page, undefined, undefined, dark ? t.darkRule : t.muted);
+}
+
+/** «Авторы номера»: every friend with a portrait, how they know the hero and their one word. */
+function contributorsPage(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, friends: Friend[]) {
+  const t = s.t;
+  const page = c.addPage('contributors', A4, t.paper);
+  kicker(c, s, page, 'Над номером работали', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
+  const used = c.fit(page, r.title, { ...s.headline, size: 48 }, { x: MARGIN, y: TOP + mm(8), w: CONTENT.w, h: mm(24) }, { minSize: 26, maxLines: 1 });
+  const deckUsed = c.fit(page, r.deck, s.deck, { x: MARGIN, y: TOP + mm(11) + used, w: mm(140), h: mm(14) }, { minSize: 10, maxLines: 2 });
+  const top = TOP + mm(22) + used + deckUsed;
+  const list = friends.slice(0, 12);
+  const cols = list.length <= 4 ? 2 : 3;
+  const rows = Math.ceil(list.length / cols);
+  const cellW = (CONTENT.w - GUTTER * (cols - 1)) / cols;
+  const cellH = Math.min(mm(92), (A4.h - BOTTOM - top - mm(4)) / rows);
+  list.forEach((friend, i) => {
+    const x = MARGIN + (i % cols) * (cellW + GUTTER);
+    const y = top + Math.floor(i / cols) * cellH;
+    const photo = friend.photos[0];
+    const photoH = Math.min(cellW * 1.05, cellH - mm(30));
+    if (photo && photoH > mm(25)) {
+      if (t.portraitShape === 'circle') {
+        const d = Math.min(cellW, photoH);
+        c.image(page, photo, { x, y, w: d, h: d }, { shape: 'circle', focusY: 0.3 });
+      } else c.image(page, photo, { x, y, w: cellW, h: photoH }, { focusY: 0.3 });
+    } else c.line(page, { x, y: y + photoH }, { x: x + cellW, y: y + photoH }, t.hairline, 0.6);
+    let ty = y + photoH + mm(4);
+    ty += c.fit(page, friend.author, { ...s.author, size: 13 }, { x, y: ty, w: cellW, h: mm(10) }, { minSize: 9, maxLines: 2 });
+    if (friend.relation) ty += mm(1.5) + c.fit(page, friend.relation, s.label, { x, y: ty + mm(1.5), w: cellW, h: mm(4) }, { minSize: 5, maxLines: 1 });
+    if (friend.oneWord) c.fit(page, `«${friend.oneWord}»`, { font: t.fonts.serifItalic, size: 13, leading: 1.1, color: t.accent }, { x, y: ty + mm(2), w: cellW, h: mm(7) }, { minSize: 9, maxLines: 1 });
+  });
+  folio(c, s, page, issue);
+}
+
+/**
+ * Quick questions. The AI writes them from the materials; without it the page is built from the
+ * hero's own short answers with the template's questions.
+ */
+function quickfire(c: Composer, issue: Issue): Array<{ question: string; answer: string }> {
+  const own = (issue.art?.quickfire ?? []).map((q) => ({ question: q.question.trim(), answer: q.answer.trim() })).filter((q) => q.question && q.answer);
+  if (own.length > 0) return own.slice(0, 12);
+  const m = c.materials;
+  const short = (v: string) => (v && v.length <= 140 ? v.replace(/[.]$/, '') : '');
+  const pairs: Array<[string, string]> = [
+    ['Три слова о себе?', m.text('interview', 'threeWords')],
+    ['Чем занимаетесь?', m.text('hero', 'profession')],
+    ['Где ваш дом?', m.text('hero', 'city')],
+    ['Главный урок?', m.text('interview', 'lesson')],
+    ['О чём мечтаете?', m.text('interview', 'dream')],
+    ['Чем гордитесь?', m.text('interview', 'achievements')],
+    ['Привычка, которую знают все?', m.text('interview', 'habits')],
+    ['Кем вы были в детстве?', m.text('interview', 'childhood')],
+    ['Что в чашке?', m.text('favorites', 'drink')],
+    ['Что в наушниках?', m.text('favorites', 'music')],
+    ['Фильм на все времена?', m.text('favorites', 'film')],
+    ['Место силы?', m.text('favorites', 'place')],
+  ];
+  return pairs.map(([question, answer]) => ({ question, answer: short(answer) })).filter((q) => q.answer).slice(0, 12);
+}
+
+function quickfirePage(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, items: Array<{ question: string; answer: string }>) {
+  const t = s.t;
+  const page = c.addPage('quickfire', A4, t.paper);
+  kicker(c, s, page, 'Быстрые вопросы', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
+  const used = c.fit(page, r.title, { ...s.headline, size: 44 }, { x: MARGIN, y: TOP + mm(8), w: CONTENT.w, h: mm(24) }, { minSize: 24, maxLines: 1 });
+  const deckUsed = c.fit(page, r.deck, s.deck, { x: MARGIN, y: TOP + mm(11) + used, w: CONTENT.w, h: mm(10) }, { minSize: 10, maxLines: 1 });
+  const top = TOP + mm(22) + used + deckUsed;
+  const colW = (CONTENT.w - GUTTER * 2) / 2;
+  const perCol = Math.ceil(items.length / 2);
+  const rowH = (A4.h - BOTTOM - top) / perCol;
+  items.forEach((item, i) => {
+    const col = Math.floor(i / perCol);
+    const x = MARGIN + col * (colW + GUTTER * 2);
+    const y = top + (i % perCol) * rowH;
+    c.line(page, { x, y }, { x: x + colW, y }, t.hairline, 0.5);
+    c.fit(page, String(i + 1).padStart(2, '0'), { font: t.fonts.numeral, size: 11, leading: 1, color: t.accent }, { x, y: y + mm(3), w: mm(9), h: mm(5) }, { minSize: 7, maxLines: 1 });
+    const qUsed = c.fit(page, item.question, { font: t.fonts.sansSemi, size: 8.5, leading: 1.25, color: t.muted, uppercase: t.kickerColor === 'ink', tracking: t.kickerColor === 'ink' ? 0.8 : 0 }, { x: x + mm(10), y: y + mm(3.2), w: colW - mm(10), h: mm(8) }, { minSize: 6, maxLines: 2 });
+    c.fit(page, item.answer, { font: t.fonts.display, size: 17, leading: 1.15, color: t.ink, uppercase: t.headlineUppercase }, { x: x + mm(10), y: y + mm(5) + qUsed, w: colW - mm(10), h: rowH - qUsed - mm(8) }, { minSize: 9, maxLines: 3 });
+  });
+  folio(c, s, page, issue);
+}
+
+/** The issue ends on a photo: full bleed, a quiet caption, the hero's own last word. */
+function lastLookPage(c: Composer, s: Styles, issue: Issue, photo: PhotoRef) {
+  const t = s.t;
+  const page = c.addPage('photos', A4, t.shadow);
+  c.image(page, photo, FULL_BLEED, { focusY: 0.3 });
+  shade(c, s, page, A4.h - mm(70), A4.h + BLEED, 0.6, 'up');
+  const words = c.materials.text('interview', 'lesson') || c.materials.text('interview', 'dream');
+  kicker(c, s, page, 'Последний кадр', { x: MARGIN, y: A4.h - mm(42), w: CONTENT.w, h: mm(5) }, t.kicker === 'bar' ? undefined : t.onPhoto);
+  if (words) c.fit(page, `«${words.replace(/^[«"]|[»"]$/g, '').replace(/[.]$/, '')}»`, { font: t.fonts.displayItalic, size: 22, leading: 1.15, color: t.onPhoto }, { x: MARGIN, y: A4.h - mm(35), w: mm(150), h: mm(18) }, { minSize: 11, maxLines: 2 });
+  folio(c, s, page, issue, undefined, t.onPhoto);
 }
 
 // ---------- Copy built from the answers ----------

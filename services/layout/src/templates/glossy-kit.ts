@@ -1,6 +1,7 @@
 import type { DraftArt, MagazineRubric } from '@px/contracts';
 import { A4, BLEED, mm, type Box, type Page, type TextStyle } from '../domain/document';
 import type { GlossyTheme } from './glossy-themes';
+import { typeset } from '../domain/text';
 import type { Composer } from './template';
 
 /** Page geometry and shared building blocks of the Cover Me templates. */
@@ -28,7 +29,9 @@ export type Styles = ReturnType<typeof styles>;
 /** Type styles of one theme; `scale` shrinks running text when an issue is long. */
 export function styles(t: GlossyTheme, scale: number) {
   const f = t.fonts;
-  const body: TextStyle = { font: f.sans, size: 9.4 * scale, leading: 1.5, color: t.ink, align: 'left', paragraphSpacing: 4.5 * scale };
+  // A book serif reads larger than Inter Tight at the same size.
+  const bookBody = f.body !== f.sans;
+  const body: TextStyle = { font: f.body, size: (bookBody ? 9 : 9.4) * scale, leading: bookBody ? 1.55 : 1.5, color: t.ink, align: 'left', paragraphSpacing: 4.5 * scale };
   // Thin serifs (Cormorant) read smaller than Playfair at the same size.
   const serifBoost = f.serif.startsWith('cormorant') ? 1.18 : 1;
   return {
@@ -36,7 +39,7 @@ export function styles(t: GlossyTheme, scale: number) {
     body,
     lede: { font: f.serif, size: 13 * scale * serifBoost, leading: 1.42, color: t.ink, paragraphSpacing: 6 } satisfies TextStyle,
     question: { font: f.sansBold, size: 9.4 * scale, leading: 1.4, color: t.accent } satisfies TextStyle,
-    kicker: { font: f.sansBold, size: 7.5, leading: 1.2, color: t.accent, tracking: 1.8, uppercase: true } satisfies TextStyle,
+    kicker: { font: f.sansBold, size: 7.5, leading: 1.2, color: t.kickerColor === 'ink' ? t.ink : t.accent, tracking: t.kickerColor === 'ink' ? 2.6 : 1.8, uppercase: true } satisfies TextStyle,
     headline: {
       font: f.display,
       size: 54,
@@ -71,6 +74,35 @@ export function kicker(c: Composer, s: Styles, page: Page, text: string, box: Bo
     return;
   }
   c.fit(page, text, { ...s.kicker, ...(color ? { color } : {}) }, box, { minSize: 6, maxLines: 1 });
+}
+
+/**
+ * A drop cap at the start of `text`: the first letter set over `lines` lines of the paragraph,
+ * those lines narrowed beside it. Returns the rest of the paragraph (to continue in the
+ * article's story at full width) and the height taken from the top of `frame`. Text that does
+ * not start with a letter, or is too short, gets no cap (rest = text, used = 0).
+ */
+export function dropCap(c: Composer, s: Styles, page: Page, text: string, style: TextStyle, frame: Box, lines = 3): { rest: string; used: number } {
+  const first = text.trimStart();
+  const letter = first.charAt(0);
+  if (!/\p{L}/u.test(letter) || first.length < 120) return { rest: text, used: 0 };
+  const t = s.t;
+  const lineH = style.size * style.leading;
+  // The cap spans the lines from the top of the first to the baseline of the last.
+  const capSize = (lineH * (lines - 1) + style.size * 0.72) / 0.7;
+  const capFont = t.fonts.display;
+  const capW = c.metrics.width(capFont, letter.toLocaleUpperCase('ru-RU'), capSize) + mm(1.4);
+  const narrow = frame.w - capW;
+  const words = first.slice(1).split(/\s+/).filter(Boolean);
+  // As many words as fill `lines` lines beside the cap (greedy, like the typesetter).
+  let count = 0;
+  while (count < words.length && typeset(c.metrics, words.slice(0, count + 1).join(' '), style, narrow).length <= lines) count++;
+  if (count === 0 || count === words.length) return { rest: text, used: 0 };
+  const head = words.slice(0, count).join(' ');
+  c.fit(page, letter.toLocaleUpperCase('ru-RU'), { font: capFont, size: capSize, leading: 0.82, color: t.kickerColor === 'ink' ? t.ink : t.accent }, { x: frame.x - mm(0.6), y: frame.y - capSize * 0.06, w: capW + mm(2), h: capSize }, { minSize: capSize * 0.8, maxLines: 1 });
+  // A word glued to the cap ("М" + "ы") starts right after it, without a space.
+  c.text(page, [{ text: head, style }], { x: frame.x + capW, y: frame.y, w: narrow, h: lineH * lines + 1 });
+  return { rest: words.slice(count).join(' '), used: lineH * lines };
 }
 
 /**

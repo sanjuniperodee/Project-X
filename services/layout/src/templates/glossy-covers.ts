@@ -70,23 +70,23 @@ function classicCover(c: Composer, s: Styles, issue: Issue, photo: PhotoRef | un
   c.fit(page, issueLine(issue), { ...s.folio, color: t.onPhoto, size: 7.5 }, strip, { minSize: 5, maxLines: 1 });
   c.fit(page, PRICE, { ...s.folio, color: t.onPhoto, size: 7.5, align: 'right' }, strip, { minSize: 5, maxLines: 1 });
 
-  let y = mm(78);
+  // Cover lines like a fashion monthly: a spaced-caps label, a Didone line, an italic whisper.
+  let y = mm(80);
   lines.slice(0, 4).forEach((line, i) => {
-    const box = { x: MARGIN, y, w: column, h: mm(24) };
     if (i === 0) {
-      c.rect(page, { x: MARGIN, y: y - mm(1), w: mm(26), h: mm(5.5) }, t.accent);
-      c.fit(page, 'Эксклюзив', { font: t.fonts.sansBold, size: 7, leading: 1, color: t.onAccent, align: 'center', tracking: 1.6, uppercase: true }, { x: MARGIN, y: y + mm(0.4), w: mm(26), h: mm(4) }, { minSize: 5, maxLines: 1 });
-      y += mm(8);
-      box.y = y;
+      c.rect(page, { x: MARGIN, y: y + mm(1.4), w: mm(6), h: 1.2 }, t.accent);
+      c.fit(page, 'Эксклюзив', { font: t.fonts.sansSemi, size: 7, leading: 1, color: t.onPhoto, tracking: 2.6, uppercase: true }, { x: MARGIN + mm(8), y, w: column - mm(8), h: mm(4) }, { minSize: 5, maxLines: 1 });
+      y += mm(7);
     }
-    const used = c.fit(page, line.title, { font: t.fonts.display, size: i === 0 ? 24 : 18, leading: 1.02, color: t.onPhoto }, box, { minSize: 12, maxLines: 2 });
-    const textUsed = c.fit(page, line.text, { font: t.fonts.sansSemi, size: 8.5, leading: 1.3, color: t.onPhoto }, { ...box, y: y + used + mm(1.2), h: mm(10) }, { minSize: 7, maxLines: 2 });
-    c.rect(page, { x: MARGIN, y: y + used + textUsed + mm(3.5), w: mm(10), h: 1.4 }, t.accent);
-    y += used + textUsed + mm(9);
+    const box = { x: MARGIN, y, w: column, h: mm(26) };
+    const used = c.fit(page, line.title, { font: t.fonts.display, size: i === 0 ? 26 : 17, leading: 1.04, color: t.onPhoto }, box, { minSize: 12, maxLines: 2 });
+    const textUsed = c.fit(page, line.text, { font: t.fonts.serifItalic, size: i === 0 ? 11 : 9.5, leading: 1.25, color: t.onPhoto }, { ...box, y: y + used + mm(1.6), h: mm(10) }, { minSize: 7, maxLines: 2 });
+    y += used + textUsed + mm(8.5);
   });
 
-  c.fit(page, issue.hero, { font: t.fonts.displayItalic, size: 120, leading: 0.9, color: t.onPhoto }, { x: MARGIN, y: A4.h - mm(74), w: CONTENT.w - mm(34), h: mm(50) }, { minSize: 40, maxLines: 2, verticalAlign: 'bottom' });
-  c.fit(page, tagline, { font: t.fonts.sansSemi, size: 8.5, leading: 1.3, color: t.onPhoto, tracking: 0.6 }, { x: MARGIN, y: A4.h - mm(20), w: mm(130), h: mm(6) }, { minSize: 6, maxLines: 1 });
+  // The cover star's name in Didone capitals, the motto in spaced sans under it.
+  c.fit(page, issue.hero.toLocaleUpperCase('ru-RU'), { font: t.fonts.display, size: 96, leading: 0.95, color: t.onPhoto, tracking: 1.5 }, { x: MARGIN, y: A4.h - mm(70), w: CONTENT.w - mm(36), h: mm(44) }, { minSize: 34, maxLines: 2, verticalAlign: 'bottom' });
+  c.fit(page, tagline, { font: t.fonts.sansSemi, size: 7.5, leading: 1.3, color: t.onPhoto, tracking: 2, uppercase: true }, { x: MARGIN, y: A4.h - mm(21), w: mm(140), h: mm(5) }, { minSize: 5, maxLines: 1 });
   barcode(c, s, page, { x: A4.w - MARGIN - mm(28), y: A4.h - mm(34), w: mm(28), h: mm(18) }, issue.hero, t.onPhoto);
 }
 
@@ -231,6 +231,7 @@ function burst(cx: number, cy: number, outer: number, inner: number, points: num
 /** Back cover: the hero's catchphrase as the last word of the issue. */
 export function backCover(c: Composer, s: Styles, issue: Issue, phrase: string, closing: string | undefined, issueUrl?: string) {
   const t = s.t;
+  if (t.quotes === 'editorial') return editorialBack(c, s, issue, phrase, closing, issueUrl);
   const page = c.addPage('back', A4, t.dark);
   const text = phrase || (!issue.templateDraft && closing) || 'Продолжение следует';
   if (t.cover === 'noir') c.rect(page, { x: mm(7), y: mm(7), w: A4.w - mm(14), h: A4.h - mm(14) }, undefined, { stroke: { color: t.accent, width: 0.7 } });
@@ -252,4 +253,28 @@ export function backCover(c: Composer, s: Styles, issue: Issue, phrase: string, 
   const caption = { x: box.x - mm(62), y: box.y + mm(9), w: mm(56), h: mm(20) };
   const titleUsed = c.fit(page, 'Листайте номер онлайн', { font: t.fonts.sansBold, size: 9, leading: 1.2, color: t.onDark, align: 'right' }, caption, { minSize: 7, maxLines: 1 });
   c.fit(page, 'Наведите камеру — и соберите такой же для своего человека', { ...s.folio, color: t.darkAccent, align: 'right', leading: 1.5 }, { ...caption, y: caption.y + titleUsed + mm(1.5), h: mm(10) }, { minSize: 5, maxLines: 2 });
+}
+
+/** «Глянец» back cover: white, the catchphrase centred in Didone, the masthead small and spaced. */
+function editorialBack(c: Composer, s: Styles, issue: Issue, phrase: string, closing: string | undefined, issueUrl?: string) {
+  const t = s.t;
+  const page = c.addPage('back', A4, t.paper);
+  const text = phrase ? `«${phrase.replace(/^[«"]|[»"]$/g, '')}»` : (!issue.templateDraft && closing) || 'Продолжение следует';
+  const x = MARGIN + mm(10);
+  const w = CONTENT.w - mm(20);
+  c.fit(page, phrase ? 'Коронная фраза' : 'Последнее слово', { ...s.kicker, align: 'center' }, { x, y: mm(78), w, h: mm(5) }, { minSize: 6, maxLines: 1 });
+  c.line(page, { x: A4.w / 2 - mm(10), y: mm(88) }, { x: A4.w / 2 + mm(10), y: mm(88) }, t.accent, 0.8);
+  const used = c.fit(page, text, { font: t.fonts.display, size: 52, leading: 1.08, color: t.ink, align: 'center' }, { x, y: mm(98), w, h: mm(90) }, { minSize: 22, maxLines: 5 });
+  if (phrase) c.fit(page, issue.hero, { ...s.kicker, color: t.muted, align: 'center', size: 8 }, { x, y: mm(110) + used, w, h: mm(5) }, { minSize: 6, maxLines: 1 });
+  c.fit(page, t.masthead, { font: t.fonts.masthead, size: 26, leading: 1, color: t.ink, tracking: 3 }, { x: MARGIN, y: A4.h - mm(38), w: mm(100), h: mm(11) }, { minSize: 14, maxLines: 1 });
+  c.fit(page, 'Сделано с любовью · coverme.kz', { ...s.folio }, { x: MARGIN, y: A4.h - mm(25), w: mm(100), h: mm(4) }, { minSize: 5, maxLines: 1 });
+  if (!issueUrl) {
+    barcode(c, s, page, { x: A4.w - MARGIN - mm(28), y: A4.h - mm(42), w: mm(26), h: mm(16) }, issue.hero, t.ink);
+    return;
+  }
+  const box = { x: A4.w - MARGIN - mm(30), y: A4.h - mm(52), w: mm(30), h: mm(30) };
+  c.qr(page, box, issueUrl, t.ink);
+  const caption = { x: box.x - mm(64), y: box.y + mm(8), w: mm(58), h: mm(20) };
+  const titleUsed = c.fit(page, 'Листайте номер онлайн', { font: t.fonts.sansSemi, size: 8.5, leading: 1.2, color: t.ink, align: 'right', uppercase: true, tracking: 1.2 }, caption, { minSize: 6, maxLines: 1 });
+  c.fit(page, 'Наведите камеру — и соберите такой же для своего человека', { ...s.folio, align: 'right', leading: 1.5 }, { ...caption, y: caption.y + titleUsed + mm(1.5), h: mm(10) }, { minSize: 5, maxLines: 2 });
 }

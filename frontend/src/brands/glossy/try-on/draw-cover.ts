@@ -30,6 +30,8 @@ export interface CoverContent {
 /** CSS font families of the page (next/font variables). */
 export interface CoverFonts {
   playfair: string;
+  bodoni: string;
+  prata: string;
   inter: string;
   dela: string;
   oswald: string;
@@ -163,8 +165,9 @@ function folio(f: CoverFonts, color: string, size: number, extra: Partial<TextSp
 }
 
 function vogueCover(ctx: CanvasRenderingContext2D, p: PhotoLayers, c: CoverContent, f: CoverFonts) {
+  // Mirrors classicCover in services/layout/src/templates/glossy-covers.ts.
   const ink = '#ffffff';
-  const accent = '#e4007c';
+  const accent = '#c8102e';
   rect(ctx, FULL, p.photo ? '#000000' : accent);
   const column = linesWidth(p.portrait, mm(74));
   if (p.photo) {
@@ -173,28 +176,28 @@ function vogueCover(ctx: CanvasRenderingContext2D, p: PhotoLayers, c: CoverConte
     p.shade('#000000', H - mm(110), H + BLEED, 0.6, 'up');
     p.sideShade('#000000', MARGIN + column + mm(40), 0.55);
   }
-  fit(ctx, 'COVER ME', { family: f.playfair, weight: 900, size: 150, leading: 0.9, color: ink, align: 'center', tracking: -1 }, { x: mm(8), y: mm(9), w: W - mm(16), h: mm(44) }, { minSize: 70, maxLines: 1 });
+  // Latin masthead in Bodoni; Prata backs up any Cyrillic.
+  fit(ctx, 'COVER ME', { family: `${f.bodoni}, ${f.prata}`, weight: 700, size: 150, leading: 0.9, color: ink, align: 'center' }, { x: mm(8), y: mm(9), w: W - mm(16), h: mm(44) }, { minSize: 70, maxLines: 1 });
   p.cutout('vogue');
   const strip = { x: MARGIN, y: mm(50), w: CONTENT_W, h: mm(5) };
   fit(ctx, c.issueLine, folio(f, ink, 7.5), strip, { minSize: 5, maxLines: 1 });
   fit(ctx, PRICE, folio(f, ink, 7.5, { align: 'right' }), strip, { minSize: 5, maxLines: 1 });
 
-  let y = mm(78);
+  let y = mm(80);
   c.lines.slice(0, 4).forEach((line, i) => {
     if (i === 0) {
-      rect(ctx, { x: MARGIN, y: y - mm(1), w: mm(26), h: mm(5.5) }, accent);
-      fit(ctx, 'Эксклюзив', { family: f.inter, weight: 700, size: 7, leading: 1, color: '#ffffff', align: 'center', tracking: 1.6, uppercase: true }, { x: MARGIN, y: y + mm(0.4), w: mm(26), h: mm(4) }, { minSize: 5, maxLines: 1 });
-      y += mm(8);
+      rect(ctx, { x: MARGIN, y: y + mm(1.4), w: mm(6), h: 1.2 }, accent);
+      fit(ctx, 'Эксклюзив', { family: f.inter, weight: 600, size: 7, leading: 1, color: ink, tracking: 2.6, uppercase: true }, { x: MARGIN + mm(8), y, w: column - mm(8), h: mm(4) }, { minSize: 5, maxLines: 1 });
+      y += mm(7);
     }
-    const box = { x: MARGIN, y, w: column, h: mm(24) };
-    const used = fit(ctx, line.title, { family: f.playfair, weight: 900, size: i === 0 ? 24 : 18, leading: 1.02, color: ink }, box, { minSize: 12, maxLines: 2 });
-    const textUsed = fit(ctx, line.text, { family: f.inter, weight: 600, size: 8.5, leading: 1.3, color: ink }, { ...box, y: y + used + mm(1.2), h: mm(10) }, { minSize: 7, maxLines: 2 });
-    rect(ctx, { x: MARGIN, y: y + used + textUsed + mm(3.5), w: mm(10), h: 1.4 }, accent);
-    y += used + textUsed + mm(9);
+    const box = { x: MARGIN, y, w: column, h: mm(26) };
+    const used = fit(ctx, line.title, { family: f.prata, weight: 400, size: i === 0 ? 26 : 17, leading: 1.04, color: ink }, box, { minSize: 12, maxLines: 2 });
+    const textUsed = fit(ctx, line.text, { family: f.playfair, weight: 400, italic: true, size: i === 0 ? 11 : 9.5, leading: 1.25, color: ink }, { ...box, y: y + used + mm(1.6), h: mm(10) }, { minSize: 7, maxLines: 2 });
+    y += used + textUsed + mm(8.5);
   });
 
-  fit(ctx, c.name, { family: f.playfair, weight: 900, italic: true, size: 120, leading: 0.9, color: ink }, { x: MARGIN, y: H - mm(74), w: CONTENT_W - mm(34), h: mm(50) }, { minSize: 40, maxLines: 2, verticalAlign: 'bottom' });
-  fit(ctx, c.tagline, { family: f.inter, weight: 600, size: 8.5, leading: 1.3, color: ink, tracking: 0.6 }, { x: MARGIN, y: H - mm(20), w: mm(130), h: mm(6) }, { minSize: 6, maxLines: 1 });
+  fit(ctx, c.name, { family: f.prata, weight: 400, size: 96, leading: 0.95, color: ink, tracking: 1.5, uppercase: true }, { x: MARGIN, y: H - mm(70), w: CONTENT_W - mm(36), h: mm(44) }, { minSize: 34, maxLines: 2, verticalAlign: 'bottom' });
+  fit(ctx, c.tagline, { family: f.inter, weight: 600, size: 7.5, leading: 1.3, color: ink, tracking: 2, uppercase: true }, { x: MARGIN, y: H - mm(21), w: mm(140), h: mm(5) }, { minSize: 5, maxLines: 1 });
   barcode(ctx, f, { x: W - MARGIN - mm(28), y: H - mm(34), w: mm(28), h: mm(18) }, c.name, ink);
 }
 

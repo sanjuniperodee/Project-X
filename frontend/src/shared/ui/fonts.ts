@@ -1,4 +1,4 @@
-import { Cormorant_Garamond, Dela_Gothic_One, Inter_Tight, Literata, Onest, Oswald, Playfair_Display, Rubik, Unbounded } from 'next/font/google';
+import { Bodoni_Moda, Cormorant_Garamond, Dela_Gothic_One, Inter_Tight, Literata, Onest, Oswald, Playfair_Display, Prata, Rubik, Unbounded } from 'next/font/google';
 
 /**
  * Every typeface supports Cyrillic incl. Kazakh letters (cyrillic-ext).
@@ -18,6 +18,9 @@ const playfair = Playfair_Display({
   display: 'swap',
   preload: false,
 });
+/** Cover Me «Глянец», as printed: a Bodoni masthead (Latin only) and Prata, a Didone with Cyrillic. */
+const bodoni = Bodoni_Moda({ subsets: ['latin'], weight: ['700'], variable: '--font-bodoni', display: 'swap', preload: false });
+const prata = Prata({ subsets: ['latin', 'cyrillic', 'cyrillic-ext'], weight: '400', variable: '--font-prata', display: 'swap', preload: false });
 const interTight = Inter_Tight({ subsets: ['latin', 'cyrillic', 'cyrillic-ext'], variable: '--font-inter-tight', display: 'swap', preload: false });
 
 /** Cover Me «Таблоид» style: a heavy grotesque masthead and condensed headlines. */
@@ -39,6 +42,6 @@ const literata = Literata({ subsets: ['latin', 'cyrillic', 'cyrillic-ext'], vari
 const unbounded = Unbounded({ subsets: ['latin', 'cyrillic', 'cyrillic-ext'], variable: '--font-unbounded', display: 'swap', preload: false });
 const rubik = Rubik({ subsets: ['latin', 'cyrillic', 'cyrillic-ext'], variable: '--font-rubik', display: 'swap', preload: false });
 
-export const fontVariables = [onest, playfair, interTight, delaGothic, oswald, cormorant, literata, unbounded, rubik]
+export const fontVariables = [onest, playfair, bodoni, prata, interTight, delaGothic, oswald, cormorant, literata, unbounded, rubik]
   .map((f) => f.variable)
   .join(' ');
