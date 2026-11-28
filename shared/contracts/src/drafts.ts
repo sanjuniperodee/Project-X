@@ -34,6 +34,9 @@ export const MAGAZINE_RUBRICS = [
   'people',
   'places',
   'album',
+  'bag',
+  'playlist',
+  'facts',
   'letter',
 ] as const;
 export const MagazineRubric = z.enum(MAGAZINE_RUBRICS);
@@ -50,6 +53,8 @@ export const DraftArt = z.object({
     .default([]),
   tagline: z.string().default(''),
   horoscope: z.string().default(''),
+  /** Short facts about the hero, each retold from one answer, for the «N facts» page. Empty: no such page. */
+  facts: z.array(z.string()).default([]),
   /**
    * Quiz for the party guests: questions about the hero with exactly three options each and the
    * index of the right one. Empty when the AI wrote none: the layout builds its own from the answers.
