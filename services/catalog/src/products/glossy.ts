@@ -83,12 +83,13 @@ export const glossy: ProductInput = {
       description: 'С этого начинается обложка.',
       audience: 'owner',
       fields: [
-        { id: 'heroName', type: 'text', label: 'Имя героя на обложке', placeholder: 'Айгерим', required: true },
+        { id: 'heroName', type: 'text', label: 'Имя героя на обложке', placeholder: 'Айгерим', required: true, demo: true },
         {
           id: 'occasion',
           type: 'select',
           label: 'Повод',
           required: true,
+          demo: true,
           options: [
             { value: 'birthday', label: 'День рождения' },
             { value: 'jubilee', label: 'Юбилей' },
@@ -178,6 +179,7 @@ export const glossy: ProductInput = {
           label: 'Опишите героя тремя словами',
           placeholder: 'Смелая, смешная, упрямая',
           required: true,
+          demo: true,
         },
         {
           id: 'bestStory',
@@ -185,6 +187,7 @@ export const glossy: ProductInput = {
           label: 'Самая яркая история с героем',
           hint: 'Где это было, кто был рядом, чем закончилось.',
           required: true,
+          demo: true,
         },
         { id: 'achievements', type: 'textarea', label: 'Чем герой гордится', rows: 4 },
         { id: 'habits', type: 'textarea', label: 'Привычки, словечки и странности', rows: 4 },
@@ -341,6 +344,7 @@ export const glossy: ProductInput = {
           label: 'Портрет для обложки',
           hint: 'Вертикальный кадр, лицо крупно, без сильных фильтров.',
           required: true,
+          demo: true,
           max: 3,
         },
         { id: 'childhood', type: 'photos', label: 'Детские фото', hint: 'Для рубрик «Тогда и сейчас» и «Семейный альбом».', max: 12 },

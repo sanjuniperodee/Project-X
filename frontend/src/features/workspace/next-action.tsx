@@ -22,6 +22,8 @@ export function NextAction({
   justPaid,
   voiceHref,
   onContinue,
+  demoQuestions = 0,
+  onDemo,
   onReview,
 }: {
   editKey: string;
@@ -37,6 +39,9 @@ export function NextAction({
   justPaid: boolean;
   voiceHref: string;
   onContinue: () => void;
+  /** How many questions the demo has (0: no demo for this product) and how to open it. */
+  demoQuestions?: number;
+  onDemo?: () => void;
   onReview: () => void;
 }) {
   const { pending, error, pay } = useCheckout(editKey);
@@ -55,17 +60,25 @@ export function NextAction({
     text = 'Обычно несколько секунд — страница обновится сама.';
   } else if (status === 'draft') {
     title = `Предоплата ${formatTenge(quote.deposit)}`;
-    text = 'Оплатите сейчас — или сначала заполните анкету: ответы сохранятся, а оплатить можно в конце.';
+    text =
+      demoQuestions > 0 && onDemo
+        ? `Оплатите сейчас — или сначала посмотрите демо: ${demoQuestions} ${questions(demoQuestions)}, и вы увидите первые страницы своего журнала.`
+        : 'Оплатите сейчас — или сначала заполните анкету: ответы сохранятся, а оплатить можно в конце.';
     action = (
       <Button id="pay-deposit-top" size="lg" className="w-full sm:w-auto" loading={pending === 'deposit'} onClick={() => void pay('deposit')}>
         Оплатить предоплату {formatTenge(quote.deposit)}
       </Button>
     );
-    secondary = (
-      <Button variant="secondary" size="lg" className="w-full whitespace-normal! sm:w-auto" onClick={onContinue}>
-        {done > 0 && !styleMissing ? `Продолжить анкету: «${resumeTitle}»` : 'Сначала заполнить анкету'}
-      </Button>
-    );
+    secondary =
+      demoQuestions > 0 && onDemo ? (
+        <Button variant="secondary" size="lg" className="w-full whitespace-normal! sm:w-auto" onClick={onDemo}>
+          Сначала посмотреть демо
+        </Button>
+      ) : (
+        <Button variant="secondary" size="lg" className="w-full whitespace-normal! sm:w-auto" onClick={onContinue}>
+          {done > 0 && !styleMissing ? `Продолжить анкету: «${resumeTitle}»` : 'Сначала заполнить анкету'}
+        </Button>
+      );
   } else if (status === 'deposit_paid') {
     if (justPaid) eyebrow = 'Предоплата получена ✓';
     progress = total ? done / total : 0;
@@ -151,4 +164,12 @@ export function NextAction({
       )}
     </section>
   );
+}
+
+function questions(n: number) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return 'вопрос';
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 'вопроса';
+  return 'вопросов';
 }

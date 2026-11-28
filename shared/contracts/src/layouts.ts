@@ -97,6 +97,9 @@ export const ProjectPreview = z.object({
   warnings: z.array(z.string()),
   /** Pages given to filler because the material ran out; the materials cannot be sent while it is above zero. */
   fillerPages: z.number().int().nonnegative().default(0),
+  /** Before the deposit: only the first pages, built from the demo answers; `totalPages` is the whole product. */
+  demo: z.boolean().default(false),
+  totalPages: z.number().int().nonnegative().optional(),
   generatedAt: z.iso.datetime(),
 });
 export type ProjectPreview = z.infer<typeof ProjectPreview>;

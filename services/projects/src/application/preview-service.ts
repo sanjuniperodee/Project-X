@@ -1,11 +1,11 @@
-import { isEditable, templateDraft, type LayoutPreviewPagesRequest, type ProjectPreview } from '@px/contracts';
+import { isAnswered, isEditable, ownerSteps, templateDraft, type LayoutPreviewPagesRequest, type Product, type ProjectPreview, type ProjectView } from '@px/contracts';
 import { AppError, type Logger } from '@px/service-kit';
 import type { ProjectService } from './project-service';
 import type { CatalogGateway } from './ports';
 
 /** Layout service, private network: page previews of the current answers. */
 export interface LayoutPreviewGateway {
-  previewPages(request: LayoutPreviewPagesRequest): Promise<Omit<ProjectPreview, 'generatedAt'>>;
+  previewPages(request: LayoutPreviewPagesRequest): Promise<Pick<ProjectPreview, 'pages' | 'warnings' | 'fillerPages'>>;
 }
 
 /** Previews stay valid until the project changes; a burst of clicks renders once. */
@@ -17,7 +17,8 @@ interface Cached {
 /**
  * The issue as it will look, before the materials go to the editors: the customer pays the deposit, fills in the
  * questionnaire and sees the pages built from their own answers (texts as written — the model edits them after the
- * submit). Before the deposit there is nothing to show: rendering costs the studio server time.
+ * submit). Before the deposit only a demo: the first pages, once the customer answered the product's demo questions
+ * (products without them show nothing until the deposit).
  */
 export class PreviewService {
   private readonly cache = new Map<string, Cached>();
@@ -53,9 +54,20 @@ export class PreviewService {
 
   async preview(editKey: string): Promise<ProjectPreview> {
     const project = await this.projects.view(editKey);
-    if (project.status === 'draft') throw AppError.conflict('Внесите предоплату, чтобы увидеть превью номера');
     if (!isEditable(project.status)) throw AppError.conflict('Материалы уже в редакции — макет появится в кабинете');
+    if (project.status !== 'draft') return this.full(project);
 
+    const product = await this.catalog.product(project.productId);
+    const demo = demoFields(product);
+    if (!demo.length) throw AppError.conflict('Внесите предоплату, чтобы увидеть превью номера');
+    if (!demo.some((f) => isAnswered(f.field, project.answers[f.stepId]?.[f.field.id]))) {
+      throw AppError.conflict('Ответьте на демо-вопросы — и мы соберём первые страницы номера');
+    }
+    const full = await this.full(project);
+    return { ...full, pages: full.pages.slice(0, DEMO_PAGES), warnings: [], fillerPages: 0, demo: true, totalPages: full.pages.length };
+  }
+
+  private full(project: ProjectView): Promise<ProjectPreview> {
     const cached = this.cache.get(project.id);
     if (cached && cached.updatedAt === project.updatedAt) return cached.preview;
 
@@ -63,13 +75,20 @@ export class PreviewService {
       const [source, product] = await Promise.all([this.projects.layoutSource(project.id), this.catalog.product(project.productId)]);
       const draft = templateDraft({ product, subject: source.subject, answers: source.answers, contributions: source.contributions });
       const result = await this.layout.previewPages({ source, draft });
-      return { ...result, generatedAt: new Date().toISOString() };
+      return { ...result, demo: false, generatedAt: new Date().toISOString() };
     })();
     this.cache.set(project.id, { updatedAt: project.updatedAt, preview });
     preview.catch(() => this.cache.delete(project.id));
     if (this.cache.size > 500) this.cache.delete(this.cache.keys().next().value!);
     return preview;
   }
+}
+
+/** Cover and the first spreads: enough to see the style and one's own words in it. */
+const DEMO_PAGES = 5;
+
+function demoFields(product: Product) {
+  return ownerSteps(product).flatMap((step) => step.fields.filter((field) => field.demo).map((field) => ({ stepId: step.id, field })));
 }
 
 function pages(n: number) {

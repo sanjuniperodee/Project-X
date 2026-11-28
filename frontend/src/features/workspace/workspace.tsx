@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  formatTenge,
   isEditable,
   issueStyleField,
   issueStyleOf,
@@ -32,7 +33,7 @@ import { History } from './history';
 import { InvitePanel } from './invite-panel';
 import { LayoutReview } from './layout-review';
 import { NextAction } from './next-action';
-import { PaymentPanel } from './payment-panel';
+import { PaymentPanel, useCheckout } from './payment-panel';
 import { StatusTimeline } from './status-timeline';
 
 export interface WorkspaceCopy {
@@ -109,9 +110,23 @@ export function Workspace({
   const [styleError, setStyleError] = useState<string | null>(null);
   const needStyle = editable && Boolean(styleTarget) && (!style || changingStyle);
   const styleMissing = editable && Boolean(styleTarget) && !style;
-  // Before the deposit the page is two choices — pay now or fill in first; the questionnaire opens on the second.
-  const [fillFirst, setFillFirst] = useState(false);
-  const collapsed = project.status === 'draft' && !fillFirst;
+  // Before the deposit the page is a choice — pay now, or first the demo (a few questions → the first pages), or the
+  // full questionnaire. Nothing below the card until the customer picks.
+  const [mode, setMode] = useState<'choose' | 'demo' | 'full'>('choose');
+  const collapsed = project.status === 'draft' && mode === 'choose';
+  const inDemo = project.status === 'draft' && mode === 'demo';
+  /** The demo questions, step by step (only the steps that have some). */
+  const demoSteps = useMemo(
+    () => steps.map((s) => ({ ...s, fields: s.fields.filter((f) => f.demo) })).filter((s) => s.fields.length > 0),
+    [steps],
+  );
+  const demoQuestions = demoSteps.reduce((n, s) => n + s.fields.length, 0);
+  const checkout = useCheckout(editKey);
+  // Demo forms hold part of a step: merge into the latest saved answers so the rest of the step is kept.
+  const latest = useRef(project);
+  useEffect(() => {
+    latest.current = project;
+  }, [project]);
 
   async function pickStyle(value: string) {
     if (!styleTarget) return;
@@ -121,7 +136,7 @@ export function Workspace({
       const { step, field } = styleTarget;
       setProject(await browserApi.saveStep(editKey, step.id, { ...project.answers[step.id], [field.id]: value }));
       setChangingStyle(false);
-      focusAction('questionnaire', { block: 'start', highlight: false });
+      focusAction(inDemo ? 'demo' : 'questionnaire', { block: 'start', highlight: false });
     } catch (error) {
       setStyleError(error instanceof ApiError ? error.message : 'Не получилось сохранить стиль. Попробуйте ещё раз.');
     } finally {
@@ -161,7 +176,7 @@ export function Workspace({
 
   /** Opens the step to continue with and scrolls to it. */
   const continueQuestionnaire = useCallback(() => {
-    setFillFirst(true);
+    setMode('full');
     setActiveId((current) => resumeStep(steps, project.answers, current));
     focusAction('questionnaire', { block: 'start', highlight: false });
   }, [steps, project.answers]);
@@ -246,6 +261,14 @@ export function Workspace({
     },
     [editKey],
   );
+  const saveDemo = useCallback(
+    (stepId: string, answers: StepAnswers) => save(stepId, { ...latest.current.answers[stepId], ...answers }),
+    [save],
+  );
+  const startDemo = useCallback(() => {
+    setMode('demo');
+    focusAction('demo', { block: 'start', highlight: false });
+  }, []);
 
   async function submit(sendAnyway = false) {
     setSubmitMessage(null);
@@ -277,6 +300,47 @@ export function Workspace({
 
   const stepErrors = useMemo(() => scopeErrors(submitErrors, active.id), [submitErrors, active.id]);
 
+  const styleGate = styleTarget ? (
+            <div>
+              <p className="text-sm text-muted">{style ? 'Сменить стиль' : `Сначала — ${styleTarget.field.label.toLowerCase()}`}</p>
+              <h3 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">Выберите {styleTarget.field.label.toLowerCase()}</h3>
+              <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">
+                От него зависят шрифты, цвета и обложка. С него начинается номер — дальше вопросы.
+              </p>
+              <div className="mt-6">
+                <StylePicker
+                  options={styleTarget.field.options}
+                  value={style}
+                  pending={pendingStyle}
+                  onPick={(value) => void pickStyle(value)}
+                  Art={STYLE_ART[product.id]}
+                  heroName={typeof project.answers.hero?.heroName === 'string' ? project.answers.hero.heroName : project.subject}
+                  label={styleTarget.field.label}
+                />
+              </div>
+              {styleError && (
+                <div className="mt-4">
+                  <Notice tone="danger">{styleError}</Notice>
+                </div>
+              )}
+              {style && (
+                <Button variant="ghost" className="mt-4" onClick={() => setChangingStyle(false)}>
+                  Оставить как было
+                </Button>
+              )}
+            </div>
+  ) : null;
+  const styleChip = styleTarget && style ? (
+
+            <p className="mb-3 flex flex-wrap items-center gap-x-2 text-[15px]">
+              <span className="text-muted">{styleTarget.field.label}:</span>
+              <span className="font-semibold">{styleTarget.field.options.find((o) => o.value === style)?.label}</span>
+              <button type="button" className="underline underline-offset-4" onClick={() => setChangingStyle(true)}>
+                изменить
+              </button>
+            </p>
+  ) : null;
+
   return (
     <div className="flex flex-col gap-8 sm:gap-14">
       <header className="flex flex-col gap-5 sm:gap-8">
@@ -305,6 +369,8 @@ export function Workspace({
         justPaid={justPaid || confirmedStatus === project.status}
         voiceHref={voiceHref}
         onContinue={continueQuestionnaire}
+        demoQuestions={demoQuestions}
+        onDemo={startDemo}
         onReview={() => focusAction('issue-preview', { block: 'start' })}
       />
 
@@ -338,52 +404,77 @@ export function Workspace({
       {/* Before the first layout the draft shows what the texts will be; after it, the layout says it all. */}
       {project.draft && !project.layout && <DraftPreview draft={project.draft} cardsTitle={copy.draftCardsTitle} />}
 
-      {!collapsed && (
+      {inDemo && (
+        <section id="demo" aria-labelledby="demo-title" className="min-w-0 scroll-mt-6">
+          {needStyle && styleTarget ? (
+            styleGate
+          ) : (
+            <>
+              <p className="text-sm text-muted">Демо · {demoQuestions} {demoQuestions < 5 ? 'вопроса' : 'вопросов'}</p>
+              <h2 id="demo-title" className="mt-1 font-display text-2xl font-semibold sm:text-3xl">
+                Пара ответов — и вы увидите свой журнал
+              </h2>
+              <p className="mt-2 mb-6 max-w-[60ch] leading-relaxed text-muted">Ответы сохранятся и перейдут в полную анкету — заново ничего вводить не придётся.</p>
+              {styleChip}
+              <div className="mt-6 flex flex-col gap-10">
+                {demoSteps.map((step) => (
+                  <div key={step.id}>
+                    <h3 className="mb-5 font-display text-xl font-semibold">{step.title}</h3>
+                    <StepForm
+                      key={`demo:${step.id}:${style ?? ''}`}
+                      step={step}
+                      saved={project.answers[step.id]}
+                      readOnly={false}
+                      externalErrors={{}}
+                      onSave={(answers) => saveDemo(step.id, answers)}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div id="issue-preview" className="mt-12 scroll-mt-6">
+                <IssuePreview
+                  editKey={editKey}
+                  project={project}
+                  after={
+                    <div className="rounded-card border-2 border-ink p-5 sm:p-6">
+                      <h3 className="font-display text-xl font-semibold sm:text-2xl">Нравится? Дальше — весь номер</h3>
+                      <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">
+                        Внесите предоплату {formatTenge(project.quote.deposit)}: откроется полная анкета ({steps.length} разделов), превью всех
+                        страниц и отправка в редакцию. Остаток — после согласования макета.
+                      </p>
+                      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                        <Button size="lg" className="w-full sm:w-auto" loading={checkout.pending === 'deposit'} onClick={() => void checkout.pay('deposit')}>
+                          Оплатить предоплату {formatTenge(project.quote.deposit)}
+                        </Button>
+                        <Button variant="secondary" size="lg" className="w-full sm:w-auto" onClick={continueQuestionnaire}>
+                          Сначала заполнить полную анкету
+                        </Button>
+                      </div>
+                      {checkout.error && (
+                        <div className="mt-3">
+                          <Notice tone="danger">{checkout.error}</Notice>
+                        </div>
+                      )}
+                    </div>
+                  }
+                />
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {!collapsed && !inDemo && (
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         <section id="questionnaire" aria-labelledby="questionnaire-title" className="min-w-0 scroll-mt-6">
           <h2 id="questionnaire-title" className="sr-only">
             Анкета
           </h2>
           {needStyle && styleTarget ? (
-            <div>
-              <p className="text-sm text-muted">{style ? 'Сменить стиль' : `Сначала — ${styleTarget.field.label.toLowerCase()}`}</p>
-              <h3 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">Выберите {styleTarget.field.label.toLowerCase()}</h3>
-              <p className="mt-2 max-w-[60ch] leading-relaxed text-muted">
-                От него зависят шрифты, цвета и обложка. С него начинается номер — дальше вопросы.
-              </p>
-              <div className="mt-6">
-                <StylePicker
-                  options={styleTarget.field.options}
-                  value={style}
-                  pending={pendingStyle}
-                  onPick={(value) => void pickStyle(value)}
-                  Art={STYLE_ART[product.id]}
-                  heroName={typeof project.answers.hero?.heroName === 'string' ? project.answers.hero.heroName : project.subject}
-                  label={styleTarget.field.label}
-                />
-              </div>
-              {styleError && (
-                <div className="mt-4">
-                  <Notice tone="danger">{styleError}</Notice>
-                </div>
-              )}
-              {style && (
-                <Button variant="ghost" className="mt-4" onClick={() => setChangingStyle(false)}>
-                  Оставить как было
-                </Button>
-              )}
-            </div>
+            styleGate
           ) : editable ? (
             <>
-          {styleTarget && style && (
-            <p className="mb-3 flex flex-wrap items-center gap-x-2 text-[15px]">
-              <span className="text-muted">{styleTarget.field.label}:</span>
-              <span className="font-semibold">{styleTarget.field.options.find((o) => o.value === style)?.label}</span>
-              <button type="button" className="underline underline-offset-4" onClick={() => setChangingStyle(true)}>
-                изменить
-              </button>
-            </p>
-          )}
+          {styleChip}
           {/* Sticky on the way down a long step: where am I, what is done, jump anywhere. */}
           <nav
             ref={stepBar}
@@ -598,7 +689,7 @@ export function Workspace({
 
       )}
 
-      {!collapsed && <Contributions product={product} items={project.contributions} noun={product.collaboration.contributorNoun} />}
+      {!collapsed && !inDemo && <Contributions product={product} items={project.contributions} noun={product.collaboration.contributorNoun} />}
     </div>
   );
 }

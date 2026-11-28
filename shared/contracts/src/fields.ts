@@ -15,6 +15,8 @@ const FieldBase = z.object({
   label: z.string().min(1),
   hint: z.string().optional(),
   required: z.boolean().default(false),
+  /** Asked in the short demo before the deposit: a few answers are enough to see the first pages of the product. */
+  demo: z.boolean().optional(),
 });
 
 const Option = z.object({
