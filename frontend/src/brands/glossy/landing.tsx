@@ -9,7 +9,6 @@ import { Deadline } from './deadline';
 import { IssueReader } from './issue-reader';
 import { SAMPLE_PAGE_SIZE, samplePage } from './sample-issue';
 import { StickyCta } from './sticky-cta';
-import { StyleShowcase } from './style-showcase';
 import { TryOnCover } from './try-on/try-on';
 
 const CTA = 'Собрать журнал';
@@ -67,7 +66,6 @@ export function GlossyLanding({ product, href }: LandingProps) {
   const express = product.extras.find((e) => e.id === 'express');
   const expressDays = Number(/(\d+)\s*дн/.exec(express?.description ?? '')?.[1]) || undefined;
   const priceFrom = Math.min(...product.formats.map((f) => f.price));
-  const large = product.formats.find((f) => f.recommended) ?? product.formats.at(-1)!;
   const pages = product.formats.map((f) => f.name.match(/\d+/)?.[0]).filter(Boolean).join(' или ');
   const create = href('/create');
 
@@ -152,6 +150,23 @@ export function GlossyLanding({ product, href }: LandingProps) {
         </Container>
       </section>
 
+      {/* Which style for whom: right under the hero, where the style is picked */}
+      <section id="styles" className="scroll-mt-4 border-b-2 border-black">
+        <Container wide className="py-10 lg:py-16">
+          <h2 className="font-display text-2xl leading-tight font-black sm:text-4xl">Какой стиль кому</h2>
+          <ul className="mt-6 grid gap-px bg-black sm:grid-cols-2 lg:mt-8 lg:grid-cols-4">
+            {OCCASIONS.map((o) => (
+              <li key={o.who} className="flex flex-col bg-white p-4 sm:p-5">
+                <p className="text-sm text-muted">{o.when}</p>
+                <h3 className="mt-0.5 text-base leading-snug font-semibold sm:text-lg">{o.who}</h3>
+                <p className="mt-2 font-display text-lg leading-tight font-black text-glossy-fuchsia">{o.style}</p>
+                <p className="mt-1 text-sm leading-relaxed text-muted">{o.note}</p>
+              </li>
+            ))}
+          </ul>
+        </Container>
+      </section>
+
       {/* Sample issue: the product itself, right after the promise */}
       <section id="issue" className="scroll-mt-4 overflow-hidden border-b-2 border-black bg-glossy-smoke">
         <Container wide className="pt-16 pb-10 lg:pt-24">
@@ -163,6 +178,44 @@ export function GlossyLanding({ product, href }: LandingProps) {
         <div className="pb-16 lg:pb-24">
           <IssueReader />
         </div>
+      </section>
+
+      {/* At the party: right after the sample, the second reason to buy */}
+      <section className="border-b-2 border-black bg-glossy-smoke">
+        <Container wide className="py-16 lg:py-24">
+          <SectionHead title="Журнал работает и на самом празднике">Его не убирают на полку после первого «вау»: гости играют, листают и забирают с собой.</SectionHead>
+          <div className="mt-14 grid gap-8 lg:grid-cols-3">
+            <article className="flex gap-5 lg:flex-col">
+              <Page number={19} alt="Страница с тестом для гостей" sizes="(min-width: 1024px) 300px, 120px" className="w-28 shrink-0 self-start shadow-[0_20px_40px_-22px_rgba(0,0,0,0.6)] lg:w-56" />
+              <div>
+                <h3 className="font-display text-2xl leading-tight font-black">Тест «Кто знает героя лучше»</h3>
+                <p className="mt-2 leading-relaxed text-muted">Вопросы — из ваших ответов, у каждого три варианта. Ключ напечатан вверх ногами, чтобы никто не подглядел.</p>
+              </div>
+            </article>
+            <article className="flex gap-5 lg:flex-col">
+              <Page number={20} alt="Страница с филвордом" sizes="(min-width: 1024px) 300px, 120px" className="w-28 shrink-0 self-start shadow-[0_20px_40px_-22px_rgba(0,0,0,0.6)] lg:w-56" />
+              <div>
+                <h3 className="font-display text-2xl leading-tight font-black">Филворд из жизни героя</h3>
+                <p className="mt-2 leading-relaxed text-muted">Имя, город, слова друзей и любимые вещи спрятаны в квадрате букв. Находят всем столом.</p>
+              </div>
+            </article>
+            <article className="flex gap-5 lg:flex-col">
+              <Page number={24} alt="Задняя обложка с QR-кодом" sizes="(min-width: 1024px) 300px, 120px" className="w-28 shrink-0 self-start shadow-[0_20px_40px_-22px_rgba(0,0,0,0.6)] lg:w-56" />
+              <div>
+                <h3 className="font-display text-2xl leading-tight font-black">Номер в телефоне у каждого гостя</h3>
+                <p className="mt-2 leading-relaxed text-muted">
+                  На задней обложке QR-код: по нему номер листают онлайн.
+                  {guestCopy && (
+                    <>
+                      {' '}
+                      А бумажные экземпляры для гостей стоят <strong className="font-semibold text-black">{formatTenge(guestCopy.unitPrice)}</strong> за штуку.
+                    </>
+                  )}
+                </p>
+              </div>
+            </article>
+          </div>
+        </Container>
       </section>
 
       {/* How it works + the deadline */}
@@ -251,128 +304,6 @@ export function GlossyLanding({ product, href }: LandingProps) {
               <p className="mt-3 w-fit rounded-lg rounded-tl-none bg-[#202c33] p-3 ring-1 ring-white/10">Уже написала! 😂</p>
             </div>
             <Page number={14} alt="Страница друга из примера номера" sizes="230px" className="w-48 rotate-3 justify-self-center shadow-[0_30px_50px_-20px_rgba(228,0,124,0.55)] sm:w-56" />
-          </div>
-        </Container>
-      </section>
-
-      {/* Four styles + who it is for */}
-      <section id="styles" className="scroll-mt-4 border-b-2 border-black">
-        <Container wide className="py-16 lg:py-24">
-          <SectionHead title="Один человек — четыре разных журнала" className="mb-12">
-            Это один и тот же номер в четырёх стилях. От стиля зависят шрифты, цвета, обложка и даже голос текстов.
-          </SectionHead>
-          <StyleShowcase />
-          <ul className="mt-16 grid gap-px bg-black sm:grid-cols-2 lg:grid-cols-4">
-            {OCCASIONS.map((o) => (
-              <li key={o.who} className="flex flex-col bg-white p-6">
-                <p className="text-sm text-muted">{o.when}</p>
-                <h3 className="mt-1 text-xl leading-snug font-semibold">{o.who}</h3>
-                <p className="mt-4 font-display text-xl leading-tight font-black text-glossy-fuchsia">{o.style}</p>
-                <p className="mt-2 text-[15px] leading-relaxed text-muted">{o.note}</p>
-              </li>
-            ))}
-          </ul>
-        </Container>
-      </section>
-
-      {/* Made about this person */}
-      <section className="border-b-2 border-black">
-        <Container wide className="py-16 lg:py-24">
-          <SectionHead title="Не шаблон с подставленным именем">
-            Редакция и ИИ читают всё, что рассказали вы и друзья, и оформляют номер под героя: от цвета до заголовков.
-          </SectionHead>
-          <div className="mt-14 grid gap-px bg-black lg:grid-cols-3">
-            <article className="flex flex-col gap-6 bg-white p-6 sm:p-8">
-              <h3 className="text-xl font-semibold">Цвет номера — из фото обложки</h3>
-              <div className="flex items-center gap-4">
-                <Image src="/coverme/cover-portrait.jpg" alt="" width={96} height={144} className="h-28 w-20 object-cover object-[50%_25%]" />
-                <span aria-hidden className="text-2xl">→</span>
-                <span className="grid size-20 place-items-end bg-[#aa0e2d] p-2 text-xs font-semibold text-white">#AA0E2D</span>
-              </div>
-              <p className="leading-relaxed text-muted">Красный свитер на обложке — и весь номер получает глубокий красный: надписи, ярлыки, цифры.</p>
-            </article>
-            <article className="flex flex-col gap-6 bg-white p-6 sm:p-8">
-              <h3 className="text-xl font-semibold">Заголовки про вашего человека</h3>
-              <ul className="flex flex-col gap-3">
-                {[
-                  ['Вкусы героя', 'Бешбармак, флэт уайт и Ninety One'],
-                  ['Правила жизни', 'Кодекс Айгерим'],
-                  ['В цифрах', '17 стран и ни одного опоздания'],
-                ].map(([before, after]) => (
-                  <li key={before} className="flex flex-col">
-                    <span className="text-sm text-muted line-through decoration-glossy-fuchsia">{before}</span>
-                    <span className="font-display text-xl leading-snug font-black">{after}</span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-            <article className="flex flex-col gap-6 bg-white p-6 sm:p-8">
-              <h3 className="text-xl font-semibold">Гороскоп, который пишется один раз</h3>
-              <Page number={10} alt="Страница гороскопа из примера номера" sizes="160px" className="w-36 shadow-[0_14px_28px_-16px_rgba(0,0,0,0.6)]" />
-              <p className="leading-relaxed text-muted">«Юпитер советует купить автодом: маршрут прокладывать не нужно». Про любимые вещи, мечту и привычки героя.</p>
-            </article>
-          </div>
-        </Container>
-      </section>
-
-      {/* At the party */}
-      <section className="border-b-2 border-black bg-glossy-smoke">
-        <Container wide className="py-16 lg:py-24">
-          <SectionHead title="Журнал работает и на самом празднике">Его не убирают на полку после первого «вау»: гости играют, листают и забирают с собой.</SectionHead>
-          <div className="mt-14 grid gap-8 lg:grid-cols-3">
-            <article className="flex gap-5 lg:flex-col">
-              <Page number={19} alt="Страница с тестом для гостей" sizes="(min-width: 1024px) 300px, 120px" className="w-28 shrink-0 self-start shadow-[0_20px_40px_-22px_rgba(0,0,0,0.6)] lg:w-56" />
-              <div>
-                <h3 className="font-display text-2xl leading-tight font-black">Тест «Кто знает героя лучше»</h3>
-                <p className="mt-2 leading-relaxed text-muted">Вопросы — из ваших ответов, у каждого три варианта. Ключ напечатан вверх ногами, чтобы никто не подглядел.</p>
-              </div>
-            </article>
-            <article className="flex gap-5 lg:flex-col">
-              <Page number={20} alt="Страница с филвордом" sizes="(min-width: 1024px) 300px, 120px" className="w-28 shrink-0 self-start shadow-[0_20px_40px_-22px_rgba(0,0,0,0.6)] lg:w-56" />
-              <div>
-                <h3 className="font-display text-2xl leading-tight font-black">Филворд из жизни героя</h3>
-                <p className="mt-2 leading-relaxed text-muted">Имя, город, слова друзей и любимые вещи спрятаны в квадрате букв. Находят всем столом.</p>
-              </div>
-            </article>
-            <article className="flex gap-5 lg:flex-col">
-              <Page number={24} alt="Задняя обложка с QR-кодом" sizes="(min-width: 1024px) 300px, 120px" className="w-28 shrink-0 self-start shadow-[0_20px_40px_-22px_rgba(0,0,0,0.6)] lg:w-56" />
-              <div>
-                <h3 className="font-display text-2xl leading-tight font-black">Номер в телефоне у каждого гостя</h3>
-                <p className="mt-2 leading-relaxed text-muted">
-                  На задней обложке QR-код: по нему номер листают онлайн.
-                  {guestCopy && (
-                    <>
-                      {' '}
-                      А бумажные экземпляры для гостей стоят <strong className="font-semibold text-black">{formatTenge(guestCopy.unitPrice)}</strong> за штуку.
-                    </>
-                  )}
-                </p>
-              </div>
-            </article>
-          </div>
-        </Container>
-      </section>
-
-      {/* In hand */}
-      <section className="overflow-hidden border-b-2 border-black">
-        <Container wide className="grid items-center gap-16 py-16 lg:grid-cols-2 lg:py-24">
-          <PrintedMagazine />
-          <div>
-            <h2 className="font-display text-[clamp(2.5rem,5.2vw,4.5rem)] leading-[0.95] font-black tracking-tight">Как из киоска, только про своего</h2>
-            <p className="mt-6 max-w-[48ch] text-lg leading-relaxed text-muted">Печатаем на плотной мелованной бумаге в формате настоящего глянца. Его приятно держать и не стыдно дарить.</p>
-            <dl className="mt-10 grid grid-cols-2 gap-x-8 gap-y-6">
-              {[
-                ['Формат', 'A4, как у глянцевых журналов'],
-                ['Страниц', pages],
-                ['Бумага', large.specs.find((s) => /бумага/i.test(s)) ?? 'Мелованная'],
-                ['Обложка', large.specs.find((s) => /обложк/i.test(s)) ?? 'Мягкая глянцевая'],
-              ].map(([term, value]) => (
-                <div key={term} className="border-t-2 border-black pt-3">
-                  <dt className="text-sm text-muted">{term}</dt>
-                  <dd className="mt-1 text-lg font-semibold">{value}</dd>
-                </div>
-              ))}
-            </dl>
           </div>
         </Container>
       </section>
@@ -477,28 +408,5 @@ export function GlossyLanding({ product, href }: LandingProps) {
 
       <StickyCta href={create} label={CTA} note={`от ${formatTenge(priceFrom)} · предоплата ${formatTenge(product.deposit)}`} />
     </>
-  );
-}
-
-/** The printed issue in 3D: cover, spine and a stack of page edges. */
-function PrintedMagazine() {
-  const cover = samplePage(1);
-  return (
-    <div aria-hidden className="mx-auto w-full max-w-[380px] [perspective:1600px]">
-      <div className="relative [transform-style:preserve-3d] [transform:rotateY(-24deg)_rotateX(6deg)]">
-        {/* Page edges, slightly offset behind the cover. */}
-        <div className="absolute inset-0 translate-x-[6px] translate-y-[3px] bg-[repeating-linear-gradient(90deg,#fff_0_1px,#e8e4e6_1px_2px)] [transform:translateZ(-10px)]" />
-        <div className="absolute inset-y-0 left-0 w-3 origin-left bg-black [transform:rotateY(90deg)]" />
-        <Image
-          src={cover.src}
-          alt=""
-          width={SAMPLE_PAGE_SIZE.width}
-          height={SAMPLE_PAGE_SIZE.height}
-          sizes="380px"
-          className="relative block h-auto w-full shadow-[30px_40px_60px_-30px_rgba(0,0,0,0.6)]"
-        />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white/25 via-transparent to-black/10" />
-      </div>
-    </div>
   );
 }
