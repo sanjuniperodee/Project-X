@@ -67,6 +67,15 @@ export function renderSvg(page: Page, fonts: FontLibrary, options: SvgRenderOpti
         body.push('</g>');
         return;
       case 'ellipse':
+        if (element.glow && element.fill) {
+          const id = `glow${clipCount++}`;
+          const o = element.opacity ?? 1;
+          defs.push(
+            `<radialGradient id="${id}"><stop offset="0" stop-color="${esc(element.fill)}" stop-opacity="${n(o)}"/><stop offset="0.55" stop-color="${esc(element.fill)}" stop-opacity="${n(o * 0.45)}"/><stop offset="1" stop-color="${esc(element.fill)}" stop-opacity="0"/></radialGradient>`,
+          );
+          body.push(`<ellipse cx="${n(element.cx)}" cy="${n(element.cy)}" rx="${n(element.rx)}" ry="${n(element.ry)}" fill="url(#${id})"/>`);
+          return;
+        }
         body.push(
           `<ellipse cx="${n(element.cx)}" cy="${n(element.cy)}" rx="${n(element.rx)}" ry="${n(element.ry)}" fill="${element.fill ? esc(element.fill) : 'none'}"${element.stroke ? ` stroke="${esc(element.stroke.color)}" stroke-width="${n(element.stroke.width)}"` : ''}${element.opacity !== undefined ? ` opacity="${n(element.opacity)}"` : ''}/>`,
         );
@@ -80,7 +89,9 @@ export function renderSvg(page: Page, fonts: FontLibrary, options: SvgRenderOpti
         const { x, y, w, h } = element.box;
         const clip = `c${clipCount++}`;
         defs.push(
-          element.shape === 'circle'
+          element.clip
+            ? `<clipPath id="${clip}"><path d="${esc(element.clip)}"/></clipPath>`
+            : element.shape === 'circle'
             ? `<clipPath id="${clip}"><ellipse cx="${n(x + w / 2)}" cy="${n(y + h / 2)}" rx="${n(w / 2)}" ry="${n(h / 2)}"/></clipPath>`
             : `<clipPath id="${clip}"><rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"/></clipPath>`,
         );
@@ -115,7 +126,9 @@ export function renderSvg(page: Page, fonts: FontLibrary, options: SvgRenderOpti
         if (element.stroke) {
           const stroke = `fill="none" stroke="${esc(element.stroke.color)}" stroke-width="${n(element.stroke.width)}"`;
           body.push(
-            element.shape === 'circle'
+            element.clip
+              ? `<path d="${esc(element.clip)}" ${stroke}/>`
+              : element.shape === 'circle'
               ? `<ellipse cx="${n(x + w / 2)}" cy="${n(y + h / 2)}" rx="${n(w / 2)}" ry="${n(h / 2)}" ${stroke}/>`
               : `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" ${stroke}/>`,
           );

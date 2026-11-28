@@ -1,6 +1,6 @@
 import { A4, BLEED, mm, type Box, type PhotoRef } from '../domain/document';
 import type { Flowable } from '../domain/text';
-import { motif, scriptWord, sprinkle, tape, tilt } from './glossy-decor';
+import { aura, motif, scriptWord, sprinkle, tape, tilt } from './glossy-decor';
 import { CONTENT, folio, GUTTER, kicker, MARGIN, TOP, BOTTOM, type Issue, type Styles } from './glossy-kit';
 import { paragraphs, photoGrid, type Composer } from './template';
 
@@ -259,6 +259,8 @@ interface QuoteColours {
 function centredQuotePage(c: Composer, s: Styles, quote: { text: string; author: string }, k: QuoteColours) {
   const t = s.t;
   const page = c.addPage('quote', A4, k.bg);
+  aura(page, A4.w * 0.1, A4.h * 0.12, mm(90), k.sticker, 0.16);
+  aura(page, A4.w * 0.92, A4.h * 0.9, mm(105), k.sticker, 0.2);
   const w = CONTENT.w - mm(24);
   const x = MARGIN + mm(12);
   c.fit(page, 'Цитата номера', { ...s.kicker, color: k.ink, align: 'center' }, { x, y: mm(70), w, h: mm(5) }, { minSize: 6, maxLines: 1 });

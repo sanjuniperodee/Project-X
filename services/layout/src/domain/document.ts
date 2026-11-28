@@ -91,6 +91,8 @@ export interface ImageElement {
   photo: PhotoRef;
   box: Box;
   shape?: 'rect' | 'circle';
+  /** Any outline to clip the photo to instead of `shape` (an arch, a heart, a torn edge): SVG path data in page coordinates. */
+  clip?: string;
   /** Vertical focus for cropping: 0 top … 1 bottom. Portraits keep faces near the top third. */
   focusY?: number;
   /** Optional thin frame drawn on top. */
@@ -134,6 +136,8 @@ export interface EllipseElement {
   fill?: string;
   stroke?: { color: string; width: number };
   opacity?: number;
+  /** A soft glow instead of a flat fill: `fill` at `opacity` in the centre fading to nothing at the edge. */
+  glow?: boolean;
 }
 
 /** SVG path data in page coordinates (ornaments, arrows). */

@@ -14,14 +14,20 @@ function build(source: LayoutSource, draft: typeof f.glossyDraft) {
   return TEMPLATES[source.productId].build({ product: f.products[source.productId], source, draft, photos }, fonts);
 }
 
+type AnyElement = ReturnType<typeof build>['pages'][number]['elements'][number];
+/** Elements of a page with tilted groups (prints, labels, notes) opened up. */
+function flat(list: AnyElement[]): AnyElement[] {
+  return list.flatMap((e) => (e.type === 'group' ? flat(e.elements) : [e]));
+}
+
 function elements(doc: ReturnType<typeof build>, type: string) {
-  return doc.pages.flatMap((p) => p.elements.filter((e) => e.type === type));
+  return doc.pages.flatMap((p) => flat(p.elements).filter((e) => e.type === type));
 }
 
 function texts(doc: ReturnType<typeof build>, kind?: string) {
   return doc.pages
     .filter((p) => !kind || p.kind === kind)
-    .flatMap((p) => p.elements.flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : [])));
+    .flatMap((p) => flat(p.elements).flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : [])));
 }
 
 describe('Cover Me', () => {
@@ -53,7 +59,7 @@ describe('Cover Me', () => {
     const doc = build(source(), f.glossyDraft);
     const images = elements(doc, 'image') as Array<{ photo: { key: string }; box: { x: number; y: number; w: number; h: number } }>;
     for (const page of doc.pages) {
-      for (const e of page.elements) {
+      for (const e of flat(page.elements)) {
         if (e.type !== 'image') continue;
         expect(e.box.x).toBeGreaterThanOrEqual(-BLEED - 0.01);
         expect(e.box.y).toBeGreaterThanOrEqual(-BLEED - 0.01);
@@ -61,12 +67,13 @@ describe('Cover Me', () => {
         expect(e.box.y + e.box.h).toBeLessThanOrEqual(page.size.h + BLEED + 0.01);
       }
     }
-    // The editor's letter repeats the cover portrait in a circle; nothing else repeats.
+    // The editor's letter repeats the cover portrait as a print, and the hero stands as a figure
+    // (a cut-out or an arch) on the collage pages; nothing else repeats.
     // A spread draws its photo on both facing pages: counted once.
     const keys = doc.pages
       .filter((p, i) => p.kind !== 'letter' && !(p.kind === 'spread' && doc.pages[i - 1]?.kind === 'spread' && i % 2 === 0))
-      .flatMap((p) => p.elements)
-      .filter((e) => e.type === 'image')
+      .flatMap((p) => flat(p.elements))
+      .filter((e) => e.type === 'image' && !e.clip && !e.cutout)
       .map((e) => (e as { photo: { key: string } }).photo.key);
     expect(images.length).toBeGreaterThan(keys.length - 1);
     expect(new Set(keys).size).toBe(keys.length);
@@ -88,7 +95,8 @@ describe('Cover Me', () => {
     expect([...firstIndex].sort((a, b) => a - b)).toEqual(firstIndex);
     expect(texts(doc, 'dossier').join(' ')).toContain('Стрелец'); // born on 12 December
     expect(texts(doc, 'numbers').join(' ')).toContain('3200');
-    expect(texts(doc, 'words').join(' ')).toContain('Ураган');
+    // Friends' words are set in capitals on sticker labels.
+    expect(texts(doc, 'words').join(' ')).toContain('УРАГАН');
   });
 
   it('keeps prose from the AI as prose: a colon inside a sentence is not a question', () => {

@@ -177,3 +177,149 @@ export function captions(seed: string, hero: string): () => string {
     return pool[i]!;
   };
 }
+
+// ---------- Composition blocks ----------
+
+/** A soft pool of colour behind the content (an «aura»), radius `r`. */
+export function aura(page: Page, cx: number, cy: number, r: number, color: string, opacity = 0.5): void {
+  page.elements.push({ type: 'ellipse', cx, cy, rx: r, ry: r, fill: color, opacity, glow: true });
+}
+
+/** Vertical stripes filling `box`: one path, `step` wide pairs with the coloured half `ratio` of it. */
+export function stripes(page: Page, box: Box, step: number, color: string, ratio = 0.5, opacity?: number): void {
+  const parts: string[] = [];
+  for (let x = box.x; x < box.x + box.w; x += step) {
+    const w = Math.min(step * ratio, box.x + box.w - x);
+    parts.push(`M${x.toFixed(2)} ${box.y.toFixed(2)} h${w.toFixed(2)} v${box.h.toFixed(2)} h${(-w).toFixed(2)} Z`);
+  }
+  page.elements.push({ type: 'path', d: parts.join(' '), fill: color, ...(opacity !== undefined ? { opacity } : {}) });
+}
+
+/** Outline of an arch (a window with a round top) filling `box`. */
+export function archPath(box: Box): string {
+  const r = box.w / 2;
+  const f = (v: number) => v.toFixed(2);
+  return `M${f(box.x)} ${f(box.y + box.h)} L${f(box.x)} ${f(box.y + r)} A${f(r)} ${f(r)} 0 0 1 ${f(box.x + box.w)} ${f(box.y + r)} L${f(box.x + box.w)} ${f(box.y + box.h)} Z`;
+}
+
+/** A sheet of paper with torn edges: the rectangle `box` with every side jittered by the seed. */
+export function tornPath(box: Box, seed: string, amplitude = mm(1.1), step = mm(3.2)): string {
+  const random = rng(seed);
+  const points: Array<[number, number]> = [];
+  const edge = (x0: number, y0: number, x1: number, y1: number) => {
+    const length = Math.hypot(x1 - x0, y1 - y0);
+    const count = Math.max(2, Math.round(length / step));
+    const nx = -(y1 - y0) / length;
+    const ny = (x1 - x0) / length;
+    for (let i = 0; i < count; i++) {
+      const t = i / count;
+      const d = (random() - 0.5) * 2 * amplitude;
+      points.push([x0 + (x1 - x0) * t + nx * d, y0 + (y1 - y0) * t + ny * d]);
+    }
+  };
+  edge(box.x, box.y, box.x + box.w, box.y);
+  edge(box.x + box.w, box.y, box.x + box.w, box.y + box.h);
+  edge(box.x + box.w, box.y + box.h, box.x, box.y + box.h);
+  edge(box.x, box.y + box.h, box.x, box.y);
+  return `${points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')} Z`;
+}
+
+/** A photo good for a cut-out figure: a clear person filling a fair part of the frame. */
+export function hasFigure(photo: PhotoRef | undefined): photo is PhotoRef & { silhouette: NonNullable<PhotoRef['silhouette']> } {
+  const sil = photo?.silhouette;
+  return Boolean(sil && sil.area > 0.1 && sil.area < 0.85 && sil.box.h > 0.5);
+}
+
+/**
+ * The hero as a sticker: the person cut out of the photo with a paper-white edge, standing on
+ * the bottom of `box` and as large as fits it. Photos without a silhouette are set into an
+ * arch instead. Returns the box actually covered.
+ */
+export function figure(c: Composer, s: Styles, page: Page, photo: PhotoRef, box: Box, options: { outline?: string; edge?: number } = {}): Box {
+  if (!hasFigure(photo)) {
+    const w = Math.min(box.w, box.h * 0.72);
+    const arch = { x: box.x + (box.w - w) / 2, y: box.y, w, h: box.h };
+    c.image(page, photo, arch, { clip: archPath(arch), focusY: 0.25, stroke: { color: options.outline ?? s.t.decor.print, width: 2.4 } });
+    return arch;
+  }
+  const sil = photo.silhouette;
+  const edge = options.edge ?? 2.6;
+  const scale = Math.min(box.w / (sil.box.w * photo.width), box.h / (sil.box.h * photo.height));
+  const cw = photo.width * scale;
+  const ch = photo.height * scale;
+  const pw = sil.box.w * cw;
+  const ph = sil.box.h * ch;
+  const px = box.x + (box.w - pw) / 2;
+  const py = box.y + box.h - ph;
+  const crop = { x: px - sil.box.x * cw, y: py - sil.box.y * ch, w: cw, h: ch };
+  // A figure cut by the bottom of its photo keeps a flat foot: no paper edge under it.
+  const cut = sil.box.y + sil.box.h > 0.985;
+  page.elements.push({
+    type: 'image',
+    photo,
+    box: { x: px - edge * 2, y: py - edge * 2, w: pw + edge * 4, h: ph + edge * (cut ? 2 : 4) },
+    crop,
+    cutout: { outline: { color: options.outline ?? s.t.decor.print, width: edge } },
+  });
+  return { x: px, y: py, w: pw, h: ph };
+}
+
+/**
+ * The title lockup of the collage pages: one word huge in the display face, a second in script
+ * laid across its lower right. Returns the height taken from the top of `box`.
+ */
+export function lockup(
+  c: Composer,
+  s: Styles,
+  page: Page,
+  big: string,
+  script: string,
+  box: Box,
+  options: { color?: string; scriptColor?: string; maxSize?: number; align?: 'left' | 'center' } = {},
+): number {
+  const t = s.t;
+  const maxSize = options.maxSize ?? 104;
+  const style: TextStyle = { font: t.fonts.display, size: maxSize, leading: 0.92, color: options.color ?? t.ink, uppercase: true, tracking: t.headlineTracking, align: options.align ?? 'left' };
+  const used = c.fit(page, big, style, { ...box, h: maxSize * 1.05 }, { minSize: 40, maxLines: 1 });
+  const set = page.elements.at(-1);
+  const line = set?.type === 'text' ? set.lines[0] : undefined;
+  const size = line?.style.size ?? maxSize;
+  const width = line?.width ?? box.w;
+  const left = options.align === 'center' ? box.x + (box.w - width) / 2 : box.x;
+  const scriptSize = size * (t.fonts.script.startsWith('caveat') ? 0.5 : 0.66);
+  const sw = Math.max(width * 0.9, mm(70));
+  // A marker hand sits under the word rather than across it: capitals over capitals do not read.
+  const drop = size * (t.fonts.script.startsWith('caveat') ? 0.8 : 0.52);
+  scriptWord(c, s, page, script, { x: Math.min(left + width * 0.3, box.x + box.w - sw), y: box.y + drop, w: sw, h: scriptSize * 1.25 }, { color: options.scriptColor ?? t.accent, angle: -6, size: scriptSize, align: 'left' });
+  return Math.max(used, drop + scriptSize * 1.2);
+}
+
+/**
+ * A word on a sticker label (a pill or a rectangle sized to the text), turned `angle` degrees,
+ * with an optional handwritten line under it. Centred at (cx, cy).
+ */
+export function label(
+  c: Composer,
+  s: Styles,
+  page: Page,
+  text: string,
+  cx: number,
+  cy: number,
+  options: { size: number; fill: string; color: string; angle?: number; pill?: boolean; note?: string; noteColor?: string; maxWidth?: number },
+): void {
+  const t = s.t;
+  const upper = text.toLocaleUpperCase('ru-RU');
+  let size = options.size;
+  const measure = () => c.metrics.width(t.fonts.display, upper, size) + (t.headlineTracking ?? 0) * upper.length;
+  while (options.maxWidth && size > 12 && measure() + size * 1.4 > options.maxWidth) size -= 1;
+  const w = measure() + size * 1.4;
+  const h = size * 1.75;
+  tilt(page, options.angle ?? 0, { x: cx, y: cy }, (layer) => {
+    layer.elements.push({ type: 'rect', box: { x: cx - w / 2 + mm(0.9), y: cy - h / 2 + mm(1.2), w, h }, fill: '#000000', opacity: 0.18, radius: options.pill ? h / 2 : 2 });
+    layer.elements.push({ type: 'rect', box: { x: cx - w / 2, y: cy - h / 2, w, h }, fill: options.fill, radius: options.pill ? h / 2 : 2 });
+    c.fit(layer, text, { font: t.fonts.display, size, leading: 1, color: options.color, align: 'center', uppercase: true, tracking: t.headlineTracking }, { x: cx - w / 2, y: cy - h / 2, w, h }, { minSize: size * 0.8, maxLines: 1, verticalAlign: 'middle' });
+    if (options.note) {
+      c.fit(layer, options.note, { font: t.fonts.hand, size: Math.max(11, size * 0.5), leading: 1, color: options.noteColor ?? options.fill, align: 'center' }, { x: cx - mm(40), y: cy + h / 2 + mm(1.5), w: mm(80), h: mm(7) }, { minSize: 8, maxLines: 1 });
+    }
+  });
+}

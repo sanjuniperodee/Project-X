@@ -228,3 +228,47 @@ describe('Cover Me scrapbook details', () => {
     expect(JSON.stringify(build(withStyle('tender')).pages)).toBe(JSON.stringify(build(withStyle('tender')).pages));
   });
 });
+
+describe('Cover Me collage pages', () => {
+  type El = ReturnType<typeof build>['pages'][number]['elements'][number];
+  const open = (list: El[]): El[] => list.flatMap((e) => (e.type === 'group' ? open(e.elements) : [e]));
+  const page = (doc: ReturnType<typeof build>, kind: string) => open(doc.pages.find((p) => p.kind === kind)!.elements);
+  const words = (list: El[]) => list.flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : [])).join(' ');
+
+  it.each(GLOSSY_STYLES)('lays the favourites out as things: a player, a ticket, a postcard, a receipt, a plate, a message (%s)', (style) => {
+    const doc = build(withStyle(style));
+    const tastes = doc.pages.find((p) => p.kind === 'tastes')!;
+    // Six objects, each turned a little.
+    expect(tastes.elements.filter((e) => e.type === 'group' && e.elements.length > 3 && e.rotate !== 0)).toHaveLength(6);
+    const text = words(page(doc, 'tastes')).toLowerCase();
+    for (const mark of ['любимое', 'сейчас играет', 'билет', 'место силы', 'итого', 'блюдо дня', 'доставлено']) expect(text).toContain(mark);
+    expect(text).toContain('ninety one');
+  });
+
+  it('stands the hero in the middle of «Цифры» and «Одним словом»: cut out when the photo has a silhouette, in an arch otherwise', () => {
+    const plain = build(withStyle('vogue'));
+    for (const kind of ['numbers', 'words']) {
+      const figures = page(plain, kind).filter((e) => e.type === 'image');
+      expect(figures).toHaveLength(1);
+      expect(figures[0]!.type === 'image' && figures[0]!.clip).toMatch(/^M.* A/);
+    }
+    const silhouette = { outline: [0.3, 1, 0.35, 0.3, 0.5, 0.12, 0.65, 0.3, 0.7, 1], box: { x: 0.3, y: 0.12, w: 0.4, h: 0.88 }, head: { top: 0.12, cx: 0.5, width: 0.2, height: 0.2 }, area: 0.3 };
+    const traced: PhotoLibrary = { get: (ref) => ({ key: `${ref.id}.jpg`, width: 900, height: 1200, ...(ref.id === 'cover0' || ref.id === 'g1' ? { silhouette } : {}) }) };
+    const doc = glossyTemplate.build({ product: f.products.glossy, source: withStyle('vogue'), draft: f.glossyDraft, photos: traced }, fonts);
+    const cut = (kind: string) => page(doc, kind).find((e) => e.type === 'image');
+    expect(cut('numbers')).toMatchObject({ cutout: { outline: { width: expect.any(Number) } } });
+    // Figures take turns: the gallery photo first, then the cover's.
+    expect((cut('numbers') as { photo: { key: string } }).photo.key).toBe('g1.jpg');
+    expect((cut('words') as { photo: { key: string } }).photo.key).toBe('cover0.jpg');
+  });
+
+  it('sets every friend’s word on a label and the rules on a notebook sheet', () => {
+    const doc = build(withStyle('tender'));
+    expect(words(page(doc, 'words'))).toContain('УРАГАН');
+    expect(words(page(doc, 'words'))).toContain('— Әсел Нұрланқызы');
+    const rules = doc.pages.find((p) => p.kind === 'rules')!;
+    const sheet = rules.elements.find((e) => e.type === 'group' && e.elements.some((x) => x.type === 'ellipse'));
+    expect(sheet).toBeDefined();
+    expect(words(page(doc, 'rules'))).toContain('Никогда не опаздывать на плов');
+  });
+});

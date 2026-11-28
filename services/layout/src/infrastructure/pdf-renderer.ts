@@ -111,6 +111,15 @@ function drawElement(pdf: PDFKit.PDFDocument, element: Element, useFont: (key: s
     }
     case 'ellipse': {
       pdf.save();
+      if (element.glow && element.fill) {
+        // A radial fade; an ellipse is a circle of radius rx squeezed vertically.
+        pdf.translate(element.cx, element.cy).scale(1, element.ry / element.rx);
+        const glow = pdf.radialGradient(0, 0, 0, 0, 0, element.rx);
+        glow.stop(0, element.fill, element.opacity ?? 1).stop(0.55, element.fill, (element.opacity ?? 1) * 0.45).stop(1, element.fill, 0);
+        pdf.circle(0, 0, element.rx).fill(glow);
+        pdf.restore();
+        return;
+      }
       if (element.opacity !== undefined) pdf.opacity(element.opacity);
       pdf.ellipse(element.cx, element.cy, element.rx, element.ry);
       if (element.stroke) pdf.lineWidth(element.stroke.width);
@@ -155,7 +164,8 @@ function drawElement(pdf: PDFKit.PDFDocument, element: Element, useFont: (key: s
         return;
       }
       pdf.save();
-      if (element.shape === 'circle') pdf.ellipse(x + w / 2, y + h / 2, w / 2, h / 2).clip();
+      if (element.clip) pdf.path(element.clip).clip();
+      else if (element.shape === 'circle') pdf.ellipse(x + w / 2, y + h / 2, w / 2, h / 2).clip();
       else pdf.rect(x, y, w, h).clip();
       if (file) {
         // Width/height are the upright size; pdfkit applies the EXIF rotation itself.
@@ -167,7 +177,8 @@ function drawElement(pdf: PDFKit.PDFDocument, element: Element, useFont: (key: s
       if (element.stroke) {
         pdf.save();
         pdf.lineWidth(element.stroke.width);
-        if (element.shape === 'circle') pdf.ellipse(x + w / 2, y + h / 2, w / 2, h / 2).stroke(element.stroke.color);
+        if (element.clip) pdf.path(element.clip).stroke(element.stroke.color);
+        else if (element.shape === 'circle') pdf.ellipse(x + w / 2, y + h / 2, w / 2, h / 2).stroke(element.stroke.color);
         else pdf.rect(x, y, w, h).stroke(element.stroke.color);
         pdf.restore();
       }

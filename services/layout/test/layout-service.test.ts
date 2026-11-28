@@ -72,7 +72,7 @@ describe('layout worker', () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
-  it('traces the person on cover photos only, releases the tracer and cuts the head out on the cover', async () => {
+  it('traces the person on the cover photos and the first gallery photos, releases the tracer and cuts the head out on the cover', async () => {
     const source = f.glossySource();
     const traced: number[] = [];
     let released = 0;
@@ -94,7 +94,8 @@ describe('layout worker', () => {
     await bus.publish('ai.draft_generated', draftEvent(source.projectId));
     await bus.drain();
 
-    expect(traced).toHaveLength((source.answers.photos!.cover as unknown[]).length);
+    // Cover candidates for the head over the masthead, four gallery photos for the cut-out figure of the collage pages.
+    expect(traced).toHaveLength((source.answers.photos!.cover as unknown[]).length + Math.min(4, (source.answers.photos!.gallery as unknown[]).length));
     expect(released).toBe(1);
     const data = bus.published.find((e) => e.type === 'layout.generated')!.data as { pages: Array<{ previewUrl: string }> };
     const svg = media.files.get(data.pages[0]!.previewUrl.split('/').pop()!)!.toString();
