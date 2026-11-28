@@ -260,11 +260,11 @@ export function GlossyLanding({ product, href }: LandingProps) {
           </div>
           <ol
             aria-label="Рубрики номера"
-            className="-mx-4 mt-6 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:-mx-10 lg:mt-10 lg:gap-6 lg:px-10 [&::-webkit-scrollbar]:hidden"
+            className="-mx-4 mt-6 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-4 sm:scroll-px-6 lg:scroll-px-10 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:-mx-10 lg:mt-10 lg:gap-6 lg:px-10 [&::-webkit-scrollbar]:hidden"
           >
             {RUBRICS.map((rubric) => (
-              <li key={rubric.title} className="w-[62%] shrink-0 snap-start sm:w-[34%] lg:w-[19%]">
-                <Page number={rubric.page} alt={`Страница «${rubric.title}» из примера номера`} sizes="(min-width: 1024px) 260px, 62vw" className="w-full shadow-[0_12px_26px_-14px_rgba(0,0,0,0.6)]" />
+              <li key={rubric.title} className="w-[52%] shrink-0 snap-start sm:w-[30%] lg:w-[18%]">
+                <Page number={rubric.page} alt={`Страница «${rubric.title}» из примера номера`} sizes="(min-width: 1024px) 260px, 52vw" className="w-full shadow-[0_12px_26px_-14px_rgba(0,0,0,0.6)]" />
                 <h3 className="mt-3 font-display text-xl leading-tight font-black">{rubric.title}</h3>
                 <p className="mt-1 text-sm leading-snug">
                   <span className="font-semibold text-glossy-fuchsia">Вы пишете:</span> {rubric.answer}
