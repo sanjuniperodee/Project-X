@@ -34,7 +34,8 @@ const fakeFetch: typeof fetch = async (input, init) => {
   if (url.pathname === '/api/auth/send-phone') {
     const { phoneNumber } = JSON.parse(String(init?.body));
     // What Kaspi answers when kaspi-pos presents an outdated Kaspi Pay version: 200 with an alarm, no SMS.
-    if (phoneNumber === '77019990000') {
+    sentLoginPhones.push(phoneNumber);
+    if (phoneNumber === '7019990000') {
       return Response.json({ type: 'View', isClosed: true, view: { code: 'KPUniversalEnterPhoneNumber', onOpenAlarm: { error: { code: 'OldVersionToUpdate', label: 'Обновите приложение, чтобы войти' } } } });
     }
     return Response.json({ ok: true });
@@ -54,6 +55,7 @@ const fakeFetch: typeof fetch = async (input, init) => {
 };
 
 let app: Awaited<ReturnType<typeof buildPaymentsApp>>;
+const sentLoginPhones: string[] = [];
 let cashier: CashierService;
 
 beforeAll(async () => {
@@ -168,6 +170,8 @@ it('connects the studio cashier by SMS and bills with the new session', async ()
 
   const code = await inject('/admin/payments/kaspi/code', { phone: '+7 701 555 66 77' });
   expect(code.json()).toEqual({ processId: 'proc-1' });
+  // The login number goes without the country code; invoices keep all 11 digits.
+  expect(sentLoginPhones.at(-1)).toBe('7015556677');
 
   expect((await inject('/admin/payments/kaspi/verify', { processId: 'proc-1', otp: '0000' })).statusCode).toBe(422);
   const verified = (await inject('/admin/payments/kaspi/verify', { processId: 'proc-1', otp: '1234' })).json();

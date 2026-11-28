@@ -18,7 +18,9 @@ export class KaspiCashier {
     const init = record(await this.client.call('/api/auth/init', 'auth', { method: 'POST', session: false }));
     const processId = String(init?.processId ?? record(init?.data)?.processId ?? '');
     if (!processId) throw new AppError('unavailable', 'kaspi-pos не начал вход (нет processId)');
-    const sent = await this.client.call('/api/auth/send-phone', 'auth', { json: { phoneNumber: phone, processId }, session: false });
+    // Login takes the cashier's number as 10 digits without the country code (77076276967 → 7076276967), unlike
+    // invoices (11 digits): with 11 Kaspi answers UserPhoneNumberDoesNotBelongToAnyOperator. Same as DoseWear.
+    const sent = await this.client.call('/api/auth/send-phone', 'auth', { json: { phoneNumber: phone.slice(1), processId }, session: false });
     // Kaspi answers 200 with an alarm instead of sending the SMS (old app version, blocked number…): surface it.
     assertNoAlarm(sent);
     return { processId };
