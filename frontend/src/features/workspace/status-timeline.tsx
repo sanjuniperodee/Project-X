@@ -13,14 +13,14 @@ const PATH: { status: ProjectStatus; label: string }[] = [
 ];
 
 /** The order's journey. Statuses are a real sequence, so they are numbered. */
-export function StatusTimeline({ status }: { status: ProjectStatus }) {
+export function StatusTimeline({ status, label }: { status: ProjectStatus; /** Overrides the status label (e.g. an approved layout waiting for the balance). */ label?: string }) {
   if (status === 'cancelled') {
     return <p className="font-medium text-danger">{PROJECT_STATUS_LABELS.cancelled}</p>;
   }
   const current = PATH.findIndex((p) => p.status === status);
   return (
     <div>
-      <p className="text-lg font-medium">{PROJECT_STATUS_LABELS[status]}</p>
+      <p className="text-lg font-medium">{label ?? PROJECT_STATUS_LABELS[status]}</p>
       <ol className="mt-4 flex gap-1" aria-label="Этапы заказа">
         {PATH.map((step, i) => {
           const done = i < current;

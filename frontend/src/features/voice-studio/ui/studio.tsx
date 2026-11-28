@@ -665,7 +665,7 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
 
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         {scene === 'intro' && styleTarget && !style && (
-          <div className="voice-scene mt-auto flex flex-col items-center gap-5 px-4 pb-8 text-center sm:pb-12">
+          <div className="voice-scene mt-auto flex flex-col items-center gap-5 px-4 pb-8 text-center sm:pb-12 lg:px-[19rem] xl:px-[22rem]">
             <h1 className="max-w-3xl font-display text-[clamp(1.75rem,4.5vw,3.25rem)] leading-[1.04] font-black text-balance">
               Сначала выберите {styleTarget.field.label.toLowerCase()}
             </h1>
@@ -690,7 +690,7 @@ export function VoiceStudio({ editKey, initialProject, product, workspaceHref, r
         )}
 
         {scene === 'intro' && (!styleTarget || style) && (
-          <div className="voice-scene mt-auto flex flex-col items-center gap-6 px-5 pb-10 text-center sm:pb-14">
+          <div className="voice-scene mt-auto flex flex-col items-center gap-6 px-5 pb-10 text-center sm:pb-14 lg:px-[19rem] xl:px-[22rem]">
             <h1 className="max-w-3xl font-display text-[clamp(2rem,5vw,3.75rem)] leading-[1.02] font-black text-balance">
               {progress.answered > 0 ? 'Продолжим разговор' : 'Расскажите вслух, остальное сделаем мы'}
             </h1>

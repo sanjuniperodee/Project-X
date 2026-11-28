@@ -345,7 +345,14 @@ export function Workspace({
     <div className="flex flex-col gap-8 sm:gap-14">
       <header className="flex flex-col gap-5 sm:gap-8">
         <h1 className="font-display text-3xl leading-tight font-semibold sm:text-5xl">{copy.title}</h1>
-        <StatusTimeline status={project.status} />
+        <StatusTimeline
+          status={project.status}
+          label={
+            project.status === 'awaiting_approval' && project.layout?.status === 'approved' && project.paidAmount < project.quote.total
+              ? 'Макет согласован — осталось оплатить остаток'
+              : undefined
+          }
+        />
         {confirmedStatus === project.status && confirmedStatus !== 'deposit_paid' && (
           <Notice tone="success" title="Оплата получена">
             Спасибо! Мы прислали подтверждение в WhatsApp.
@@ -479,7 +486,7 @@ export function Workspace({
           <nav
             ref={stepBar}
             aria-label="Шаги анкеты"
-            className="sticky top-0 z-20 -mx-4 overflow-x-auto bg-bg/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-bg/85 sm:mx-0 sm:px-0"
+            className="sticky top-0 z-20 -mx-4 overflow-x-auto bg-bg/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-bg/85 sm:mx-0 sm:px-0 lg:static lg:bg-transparent lg:backdrop-blur-none"
           >
             <ol className="flex min-w-max gap-2 border-b border-line sm:min-w-0 sm:flex-wrap">
               {steps.map((step, i) => {
@@ -621,16 +628,20 @@ export function Workspace({
               {incomplete.length > 0 && project.status === 'deposit_paid' && (
                 <div className="mt-4">
                   <Notice tone={askSkip ? 'danger' : 'info'} title={askSkip ? 'Не всё заполнено — точно отправить?' : 'Ещё не заполнено'}>
-                    <span className="block">
-                      {incomplete.map((step, i) => (
-                        <span key={step.id}>
-                          {i > 0 && ', '}
-                          <button type="button" className="underline underline-offset-4" onClick={() => goToStep(step.id)}>
-                            {step.title}
-                          </button>
-                        </span>
+                    <span className="mt-1 flex flex-wrap gap-2">
+                      {incomplete.map((step) => (
+                        <button
+                          key={step.id}
+                          type="button"
+                          className="inline-flex min-h-10 items-center rounded-full border border-current/30 px-3.5 text-[15px] transition-colors hover:border-current"
+                          onClick={() => goToStep(step.id)}
+                        >
+                          {step.title}
+                        </button>
                       ))}
-                      . Чем больше ответов и фото, тем насыщеннее получится результат — пустые разделы заменим другими материалами.
+                    </span>
+                    <span className="mt-3 block">
+                      Чем больше ответов и фото, тем насыщеннее получится результат — пустые разделы заменим другими материалами.
                     </span>
                     {askSkip && (
                       <span className="mt-3 flex flex-wrap gap-3">
@@ -659,7 +670,7 @@ export function Workspace({
               <Button
                 id="submit-button"
                 size="lg"
-                className="mt-5"
+                className="mt-5 w-full sm:w-auto"
                 loading={submitting}
                 disabled={project.status !== 'deposit_paid'}
                 onClick={() => void submit()}
