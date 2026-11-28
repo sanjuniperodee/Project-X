@@ -155,8 +155,17 @@ export function agentConfig(options: AgentOptions) {
           timezone: 'Asia/Almaty',
         },
       },
-      // The platform's default speech model is kept: it is the current multilingual one.
-      tts: { voice_id: options.voiceId },
+      // Speech: the expressive conversational model (the platform default, flash, sounded robotic in Russian),
+      // 24 kHz instead of telephone 16 kHz, a light latency optimisation that keeps text normalisation (numbers, dates).
+      tts: {
+        voice_id: options.voiceId,
+        model_id: 'eleven_v3_conversational',
+        agent_output_audio_format: 'pcm_24000',
+        optimize_streaming_latency: 1,
+        stability: 0.45,
+        similarity_boost: 0.8,
+        speed: 1,
+      },
       // A full interview with photos takes 10–20 minutes. Transcripts and tool calls reach the page by default.
       conversation: { max_duration_seconds: 1800 },
     },

@@ -37,7 +37,7 @@ describe('Cover Me styles', () => {
     expect(doc.pages).toHaveLength(24);
     expect(doc.pages[0]!.kind).toBe('cover');
     expect(doc.pages.at(-1)!.kind).toBe('back');
-    expect(doc.template).toBe('glossy-magazine@4');
+    expect(doc.template).toBe('glossy-magazine@5');
   });
 
   it('sets each style in its own typefaces and colours', () => {
@@ -172,38 +172,7 @@ describe('vivid colour of a photo', () => {
   });
 });
 
-describe('Cover Me editorial rubrics', () => {
-  const big = (style: string): LayoutSource => ({ ...withStyle(style), formatId: 'a4-36' });
-
-  it('fills a 36-page issue with contributors, quick questions and a last look before the back cover', () => {
-    const doc = build(big('vogue'));
-    expect(doc.pages).toHaveLength(36);
-    const kinds = doc.pages.map((p) => p.kind);
-    expect(kinds).toContain('contributors');
-    expect(kinds).toContain('quickfire');
-    expect(texts(doc, 'contributors')).toContain('Әсел Нұрланқызы');
-    // Without the AI's set, quick questions come from the hero's own short answers.
-    expect(texts(doc, 'quickfire')).toContain('Если страшно — значит, надо делать');
-    expect(texts(doc).toLowerCase()).toContain('последний кадр');
-    expect(kinds.at(-2)).toBe('photos');
-  });
-
-  it('takes the quick questions from the AI art direction when there are any', () => {
-    const quick = Array.from({ length: 6 }, (_, i) => ({ question: `Вопрос ${i + 1}?`, answer: `Ответ номер ${i + 1}` }));
-    const draft = { ...f.glossyDraft, art: { rubrics: [], tagline: '', horoscope: '', quickfire: quick } };
-    const doc = build(big('vogue'), draft);
-    expect(texts(doc, 'quickfire')).toContain('Ответ номер 6');
-    expect(texts(doc, 'quickfire')).not.toContain('Три слова о себе?');
-  });
-
-  it('gives every guest-book page its own question', () => {
-    const doc = build(big('noir'));
-    const pages = doc.pages.filter((p) => p.kind === 'wishes');
-    expect(pages.length).toBeGreaterThan(1);
-    const heads = pages.map((p) => texts({ pages: [p] } as ReturnType<typeof build>));
-    expect(new Set(heads).size).toBe(heads.length);
-  });
-
+describe('Cover Me editorial details', () => {
   it('opens articles with a drop cap in «Глянец», not in «Таблоид»', () => {
     const capped = (style: string) =>
       build(withStyle(style))
@@ -212,5 +181,13 @@ describe('Cover Me editorial rubrics', () => {
         .some((e) => e.type === 'text' && e.lines.length === 1 && e.lines[0]!.style.size > 40 && /^\p{Lu}$/u.test(e.lines[0]!.pieces[0]?.text ?? ''));
     expect(capped('vogue')).toBe(true);
     expect(capped('tabloid')).toBe(false);
+  });
+
+  it('sets «Глянец» running text in the book serif and kickers in ink', () => {
+    const doc = build(withStyle('vogue'));
+    const lines = doc.pages.flatMap((p) => p.elements).flatMap((e) => (e.type === 'text' ? e.lines : []));
+    expect(lines.some((l) => l.style.font === 'literata-400')).toBe(true);
+    expect(lines.some((l) => l.style.font === 'bodoni-700')).toBe(true);
+    expect(themeFor('vogue').kickerColor).toBe('ink');
   });
 });

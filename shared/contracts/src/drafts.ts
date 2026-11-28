@@ -30,9 +30,11 @@ export const MAGAZINE_RUBRICS = [
   'words',
   'photos',
   'horoscope',
-  'quickfire',
-  'contributors',
-  'guests',
+  'blitz',
+  'people',
+  'places',
+  'album',
+  'letter',
 ] as const;
 export const MagazineRubric = z.enum(MAGAZINE_RUBRICS);
 export type MagazineRubric = z.infer<typeof MagazineRubric>;
@@ -48,8 +50,6 @@ export const DraftArt = z.object({
     .default([]),
   tagline: z.string().default(''),
   horoscope: z.string().default(''),
-  /** Rapid-fire questions with the hero's answers, built from the materials (one magazine page). */
-  quickfire: z.array(z.object({ question: z.string(), answer: z.string() })).default([]),
 });
 export type DraftArt = z.infer<typeof DraftArt>;
 

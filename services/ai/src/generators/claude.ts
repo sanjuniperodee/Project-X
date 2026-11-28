@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { DraftContent, MAGAZINE_RUBRICS } from '@px/contracts';
+import { DraftContent, MAGAZINE_RUBRICS, textToneOf, type EventPayload } from '@px/contracts';
 import { describeProject } from '../prompts/describe';
-import { PRODUCT_INSTRUCTIONS, revisionBrief, SYSTEM_PROMPT } from '../prompts/instructions';
+import { PRODUCT_INSTRUCTIONS, revisionBrief, SYSTEM_PROMPT, toneBrief } from '../prompts/instructions';
 import type { DraftGenerator, DraftRequest } from './generator';
 
 /** JSON schema for structured outputs; mirrors the DraftContent contract. */
@@ -34,7 +34,7 @@ const DRAFT_JSON_SCHEMA = {
     art: {
       type: 'object',
       additionalProperties: false,
-      required: ['rubrics', 'tagline', 'horoscope', 'quickfire'],
+      required: ['rubrics', 'tagline', 'horoscope'],
       properties: {
         rubrics: {
           type: 'array',
@@ -47,15 +47,6 @@ const DRAFT_JSON_SCHEMA = {
         },
         tagline: { type: 'string' },
         horoscope: { type: 'string' },
-        quickfire: {
-          type: 'array',
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['question', 'answer'],
-            properties: { question: { type: 'string' }, answer: { type: 'string' } },
-          },
-        },
       },
     },
   },
@@ -66,9 +57,12 @@ export class ClaudeDraftGenerator implements DraftGenerator {
   private readonly client: Anthropic;
   private readonly model: string;
 
-  constructor(options: { apiKey: string; model: string }) {
+  private readonly onUsage?: (usage: EventPayload<'ai.llm_used'>) => void;
+
+  constructor(options: { apiKey: string; model: string; onUsage?: (usage: EventPayload<'ai.llm_used'>) => void }) {
     this.client = new Anthropic({ apiKey: options.apiKey, maxRetries: 3 });
     this.model = options.model;
+    this.onUsage = options.onUsage;
     this.id = `claude:${options.model}`;
   }
 
@@ -88,11 +82,22 @@ export class ClaudeDraftGenerator implements DraftGenerator {
       messages: [
         {
           role: 'user',
-          content: `${PRODUCT_INSTRUCTIONS[request.product.id]}\n\n<materials>\n${describeProject(request)}\n</materials>${request.revision ? revisionBrief(request.revision) : ''}`,
+          content: draftPrompt(request),
         },
       ],
     });
 
+    // The studio's AI spend (/admin/usage): every billed call, refused or not.
+    this.onUsage?.({
+      service: 'ai',
+      purpose: request.revision ? 'revision' : 'draft',
+      model: response.model,
+      inputTokens: response.usage.input_tokens,
+      outputTokens: response.usage.output_tokens,
+      cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
+      cacheWriteTokens: response.usage.cache_creation_input_tokens ?? 0,
+      projectId: request.project.projectId,
+    });
     if (response.stop_reason === 'refusal') {
       throw new Error(`Model declined to generate the draft (${response.stop_details?.category ?? 'no category'})`);
     }
@@ -103,4 +108,11 @@ export class ClaudeDraftGenerator implements DraftGenerator {
     if (!text || text.type !== 'text') throw new Error('Model returned no text block');
     return DraftContent.parse(JSON.parse(text.text));
   }
+}
+
+/** The user message: the product brief, the materials, the chosen tone and, for revisions, the previous draft. */
+export function draftPrompt(request: DraftRequest): string {
+  const tone = textToneOf(request.product, request.project.answers);
+  const revision = request.revision ? revisionBrief(request.revision, tone) : '';
+  return `${PRODUCT_INSTRUCTIONS[request.product.id]}\n\n<materials>\n${describeProject(request)}\n</materials>${toneBrief(tone)}${revision}`;
 }

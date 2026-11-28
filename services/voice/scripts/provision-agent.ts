@@ -6,8 +6,9 @@
 import { AGENT_TOOLS, agentConfig, toolConfig } from '../src/agent/definition';
 import { ElevenLabsClient } from '../src/infrastructure/elevenlabs';
 
-// «Allesia K — Warm, Sweet Conversational»: a Russian voice made for assistants.
-const voiceId = process.env.ELEVENLABS_VOICE_ID ?? 'iFe2eguusPG0FB7v6sbF';
+// «Kari — Friendly, Warm and Engaging»: a Russian-speaking young woman from Kazakhstan (shared library; add it to
+// the workspace's voices first: POST /v1/voices/add/<public_owner_id>/Jbte7ht1CqapnZvc4KpK).
+const voiceId = process.env.ELEVENLABS_VOICE_ID ?? 'Jbte7ht1CqapnZvc4KpK';
 const llm = process.env.VOICE_LLM ?? 'claude-haiku-5-5';
 
 if (process.argv.includes('--print')) {
