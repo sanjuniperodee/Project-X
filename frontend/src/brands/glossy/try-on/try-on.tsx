@@ -36,6 +36,7 @@ type Status =
  */
 export function TryOnCover({ domain, createHref }: { domain: string; createHref: string }) {
   const [name, setName] = useState('Айгерим');
+  const [age, setAge] = useState('30');
   const [style, setStyle] = useState<GlossyStyleId>('vogue');
   const [photo, setPhoto] = useState<CoverPhoto | null>(null);
   const [fonts, setFonts] = useState<CoverFonts | null>(null);
@@ -52,8 +53,15 @@ export function TryOnCover({ domain, createHref }: { domain: string; createHref:
   const shown = name.trim() || 'Ваше имя';
   const content = useMemo<CoverContent>(() => {
     const now = new Date();
-    return { name: shown, issueLine: `№ 01   ·   ${MONTHS[now.getMonth()]} ${now.getFullYear()}   ·   День рождения`, lines: LINES, tagline: TAGLINE };
-  }, [shown]);
+    const years = Number(age);
+    return {
+      name: shown,
+      issueLine: `№ 01   ·   ${MONTHS[now.getMonth()]} ${now.getFullYear()}   ·   День рождения`,
+      lines: LINES,
+      tagline: TAGLINE,
+      age: Number.isInteger(years) && years > 0 && years < 120 ? years : null,
+    };
+  }, [shown, age]);
   const styleName = GLOSSY_STYLES.find((s) => s.id === style)!.name;
 
   useEffect(() => {
@@ -257,18 +265,35 @@ export function TryOnCover({ domain, createHref }: { domain: string; createHref:
           </p>
         )}
 
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={inputId} className="text-sm font-medium">
-            Чьё имя поставим на обложку?
-          </label>
-          <input
-            id={inputId}
-            value={name}
-            maxLength={22}
-            onChange={(e) => setName(e.target.value)}
-            className="h-12 w-full border-0 border-b-2 border-black bg-transparent px-0 font-display text-2xl italic outline-none focus-visible:border-glossy-fuchsia"
-            autoComplete="off"
-          />
+        <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-4">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor={inputId} className="text-sm font-medium">
+              Чьё имя поставим на обложку?
+            </label>
+            <input
+              id={inputId}
+              value={name}
+              maxLength={22}
+              onChange={(e) => setName(e.target.value)}
+              className="h-12 w-full border-0 border-b-2 border-black bg-transparent px-0 font-display text-2xl italic outline-none focus-visible:border-glossy-fuchsia"
+              autoComplete="off"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${inputId}-age`} className="text-sm font-medium">
+              Исполняется
+            </label>
+            <input
+              id={`${inputId}-age`}
+              value={age}
+              inputMode="numeric"
+              maxLength={3}
+              onChange={(e) => setAge(e.target.value.replace(/\D/g, ''))}
+              placeholder="—"
+              className="h-12 w-full border-0 border-b-2 border-black bg-transparent px-0 font-display text-2xl italic outline-none focus-visible:border-glossy-fuchsia"
+              autoComplete="off"
+            />
+          </div>
         </div>
 
         <fieldset className="flex flex-wrap gap-2">

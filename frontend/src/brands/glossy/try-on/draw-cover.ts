@@ -25,6 +25,8 @@ export interface CoverContent {
   issueLine: string;
   lines: CoverLine[];
   tagline: string;
+  /** The age the party is about: «30 · BIRTHDAY EDITION» on the cover, as in print. */
+  age?: number | null;
 }
 
 /** CSS font families of the page (next/font variables). */
@@ -196,6 +198,7 @@ function vogueCover(ctx: CanvasRenderingContext2D, p: PhotoLayers, c: CoverConte
     y += used + textUsed + mm(8.5);
   });
 
+  edition(ctx, f, c.age, W - MARGIN, H - mm(104), ink, { family: f.bodoni, weight: 500 });
   fit(ctx, c.name, { family: f.prata, weight: 400, size: 96, leading: 0.95, color: ink, tracking: 1.5, uppercase: true }, { x: MARGIN, y: H - mm(70), w: CONTENT_W - mm(36), h: mm(44) }, { minSize: 34, maxLines: 2, verticalAlign: 'bottom' });
   fit(ctx, c.tagline, { family: f.inter, weight: 600, size: 7.5, leading: 1.3, color: ink, tracking: 2, uppercase: true }, { x: MARGIN, y: H - mm(21), w: mm(140), h: mm(5) }, { minSize: 5, maxLines: 1 });
   barcode(ctx, f, { x: W - MARGIN - mm(28), y: H - mm(34), w: mm(28), h: mm(18) }, c.name, ink);
@@ -312,9 +315,20 @@ function noirCover(ctx: CanvasRenderingContext2D, p: PhotoLayers, c: CoverConten
     y += used + mm(19);
   }
 
+  edition(ctx, f, c.age, W - mm(16), H - mm(112), gold, { family: f.cormorant, weight: 300, italic: true });
   fit(ctx, c.name, { family: f.cormorant, weight: 600, italic: true, size: 120, leading: 0.9, color: gold }, { x: mm(16), y: H - mm(84), w: W - mm(32), h: mm(50) }, { minSize: 40, maxLines: 2, verticalAlign: 'bottom' });
   fit(ctx, c.tagline, { family: f.inter, weight: 600, size: 7.5, leading: 1.2, color: ink, tracking: 2.6, uppercase: true }, { x: mm(16), y: H - mm(27), w: mm(140), h: mm(5) }, { minSize: 5, maxLines: 1 });
   barcode(ctx, f, { x: W - mm(16) - mm(24), y: H - mm(36), w: mm(24), h: mm(15) }, c.name, ink);
+}
+
+/** «30 · BIRTHDAY EDITION», right-aligned at `right` (ageBlock in services/layout/src/templates/glossy-covers.ts). */
+function edition(ctx: CanvasRenderingContext2D, f: CoverFonts, age: number | null | undefined, right: number, y: number, color: string, numeral: { family: string; weight: number; italic?: boolean }) {
+  if (!age) return;
+  const w = mm(52);
+  const used = fit(ctx, String(age), { ...numeral, size: 66, leading: 0.95, color, align: 'right' }, { x: right - w, y, w, h: mm(26) }, { minSize: 40, maxLines: 1 });
+  const label = { family: f.inter, weight: 600, size: 8, leading: 1.2, color, align: 'right' as const, tracking: 3, uppercase: true };
+  fit(ctx, 'Birthday', label, { x: right - w, y: y + used + mm(1), w, h: mm(4) }, { minSize: 6, maxLines: 1 });
+  fit(ctx, 'edition', label, { x: right - w, y: y + used + mm(5.2), w, h: mm(4) }, { minSize: 6, maxLines: 1 });
 }
 
 /** Decorative EAN-like barcode from the name (same generator as the print). */
