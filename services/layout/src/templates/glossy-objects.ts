@@ -39,16 +39,18 @@ function player(c: Composer, s: Styles, layer: Page, box: Box, labelText: string
   const side = card.h - 2 * pad;
   const sleeve = { x: card.x + pad, y: card.y + pad, w: side, h: side };
   const hi = luminance(t.accent) < 0.15 ? (luminance(t.dark) > 0.4 ? t.dark : '#e9dfcd') : t.accent;
-  c.rect(layer, sleeve, hi, { radius: mm(1.5) });
-  // The record half out of its sleeve.
-  const r = side * 0.44;
-  const cx = sleeve.x + side * 0.62;
+  // The record slides out of its sleeve to the right: drawn first, so the sleeve covers its left part.
+  const r = side * 0.46;
+  const cx = sleeve.x + side * 0.84;
   const cy = sleeve.y + side / 2;
   layer.elements.push({ type: 'ellipse', cx, cy, rx: r, ry: r, fill: '#0b0b0c' });
-  for (const k of [0.82, 0.66, 0.5]) layer.elements.push({ type: 'ellipse', cx, cy, rx: r * k, ry: r * k, stroke: { color: '#2c2c30', width: 0.5 } });
-  layer.elements.push({ type: 'ellipse', cx, cy, rx: r * 0.34, ry: r * 0.34, fill: t.decor.print });
+  for (const k of [0.86, 0.72, 0.58]) layer.elements.push({ type: 'ellipse', cx, cy, rx: r * k, ry: r * k, stroke: { color: '#2c2c30', width: 0.5 } });
+  layer.elements.push({ type: 'ellipse', cx, cy, rx: r * 0.34, ry: r * 0.34, fill: hi });
   layer.elements.push({ type: 'ellipse', cx, cy, rx: r * 0.06, ry: r * 0.06, fill: '#0b0b0c' });
-  const x = sleeve.x + side + r * 0.3 + mm(5);
+  c.rect(layer, sleeve, hi, { radius: mm(1.5) });
+  // The sleeve's own print: a thin ring, the record's outline seen through the paper.
+  layer.elements.push({ type: 'ellipse', cx: sleeve.x + side / 2, cy, rx: side * 0.36, ry: side * 0.36, stroke: { color: luminance(hi) > 0.5 ? '#00000033' : '#ffffff40', width: 0.6 } });
+  const x = cx + r + mm(6);
   const w = card.x + card.w - pad - x;
   c.fit(layer, 'Сейчас играет', small(s, '#9d9aa3', 6), { x, y: card.y + pad + mm(1), w, h: mm(4) }, { minSize: 5, maxLines: 1 });
   c.fit(layer, value, { font: t.fonts.display, size: 36, leading: 1.08, color: '#ffffff', uppercase: t.headlineUppercase }, { x, y: card.y + pad + mm(6), w, h: card.h * 0.42 }, { minSize: 10, maxLines: 2 });
