@@ -35,9 +35,11 @@ import { DraftPreview } from './draft-preview';
 import { IssuePreview } from './issue-preview';
 import { History } from './history';
 import { InvitePanel } from './invite-panel';
+import { useBalanceUpsell } from './balance-upsell';
 import { LayoutReview } from './layout-review';
 import { NextAction } from './next-action';
 import { PaymentPanel, useCheckout } from './payment-panel';
+import { ReactionVideo } from './reaction-video';
 import { StatusTimeline } from './status-timeline';
 
 export interface WorkspaceCopy {
@@ -139,6 +141,9 @@ export function Workspace({
       ? 'Добавьте портрет выше — без него обложка будет без фото.'
       : null;
   const checkout = useCheckout(editKey);
+  // Next to the balance: copies for the friends who wrote, the gift box, express. The top card and the payment panel
+  // show and pay the same selection.
+  const upsell = useBalanceUpsell(product, project);
   // Demo forms hold part of a step: merge into the latest saved answers so the rest of the step is kept.
   const latest = useRef(project);
   useEffect(() => {
@@ -268,10 +273,13 @@ export function Workspace({
     return () => window.clearInterval(timer);
   }, [project.status, editKey, continueQuestionnaire]);
 
-  /** Layout decisions move the customer on: approved → the pay button; changes requested → the status at the top. */
+  /**
+   * Layout decisions move the customer on: approved → the pay button in the card on top (with the offer of extras
+   * above it); changes requested → the status at the top.
+   */
   const onLayoutChange = useCallback((updated: ProjectView) => {
     setProject(updated);
-    if (updated.layout?.status === 'approved' && updated.paidAmount < updated.quote.total) focusAction('pay-balance');
+    if (updated.layout?.status === 'approved' && updated.paidAmount < updated.quote.total) focusAction('pay-balance-top');
     else if (updated.layout?.status === 'changes_requested') window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -416,7 +424,9 @@ export function Workspace({
         demoStarted={demoSteps.some((s) => s.fields.some((f) => isAnswered(f, project.answers[s.id]?.[f.id])))}
         onDemo={startDemo}
         onReview={() => focusAction('issue-preview', { block: 'start' })}
+        upsell={upsell}
       />
+      <ReactionVideo product={product} project={project} />
 
       {/* On phones the voice studio is one line in the card above: this banner would push the questions a screen down. */}
       {editable && (
@@ -719,7 +729,7 @@ export function Workspace({
 
         <aside className="flex flex-col gap-5 lg:sticky lg:top-6">
           {/* Before the deposit the pay button lives in the card on top: no payment form under the questions. */}
-          {project.status !== 'draft' && <PaymentPanel editKey={editKey} project={project} confirming={confirming && attempts < POLL_ATTEMPTS} />}
+          {project.status !== 'draft' && <PaymentPanel editKey={editKey} project={project} confirming={confirming && attempts < POLL_ATTEMPTS} upsell={upsell} />}
           {product.collaboration.enabled && (
             <InvitePanel
               product={product}

@@ -1,7 +1,8 @@
+import type { Product } from '@px/contracts';
 import { describe, expect, it } from 'vitest';
 import { cardFromGowaPayload, parseRetailerId, planCatalog, retailerIdOf, type WaProduct, type WantedProduct } from '../src/domain/catalog';
 import { followUpDue, isWorkTime, nextWorkStart } from '../src/domain/follow-ups';
-import { amountsIn, asksSomething, checkReply, percentsIn, sensitiveIn, splitReply } from '../src/domain/reply-check';
+import { allowedAmounts, amountsIn, asksSomething, checkReply, percentsIn, sensitiveIn, splitReply } from '../src/domain/reply-check';
 
 describe('reply check', () => {
   it('finds money only next to a currency or thousands', () => {
@@ -22,6 +23,18 @@ describe('reply check', () => {
     const ctx = { amounts: new Set([25_000, 10_000]), allowedOrigins: ['https://coverme.test'], allowedPhones: [] };
     expect(checkReply('25 000 ₸, предоплата 10 000 ₸: https://coverme.test/p/x', ctx)).toEqual([]);
     expect(checkReply('всего 19 990 ₸ со скидкой 10% — https://evil.example', ctx)).toHaveLength(3);
+  });
+
+  it('knows volume prices of extras', () => {
+    const product = {
+      deposit: 10_000,
+      formats: [{ price: 25_000 }],
+      extras: [{ unitPrice: 6_000, maxQuantity: 20, priceTiers: [{ minQuantity: 5, unitPrice: 5_000 }] }],
+    } as unknown as Product;
+    const amounts = allowedAmounts([product]);
+    expect(amounts.has(24_000)).toBe(true); // 4 × 6 000
+    expect(amounts.has(25_000 + 25_000)).toBe(true); // the issue + 5 × 5 000
+    expect(amounts.has(25_000 + 30_000)).toBe(false); // 5 copies are never 6 000 each
   });
 
   it('splits paragraphs into at most three messages', () => {

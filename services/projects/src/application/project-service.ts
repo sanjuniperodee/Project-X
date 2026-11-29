@@ -45,6 +45,7 @@ import {
 import {
   amountDue,
   applyPayment,
+  changeExtras,
   assertAcceptsContributions,
   assertReferralAllowed,
   attachDraft,
@@ -214,9 +215,28 @@ export class ProjectService {
     return this.toView(reopened);
   }
 
-  async checkout(editKey: string, kind: PaymentKind) {
-    const project = await this.requireByEditKey(editKey);
+  /**
+   * Opens a payment. For the balance, `extras` the customer picked next to the pay button (extra id → quantity) go
+   * into the order first, in the same lock as the check that the balance is not paid yet; the invoice is then made
+   * for the new remainder.
+   */
+  async checkout(editKey: string, kind: PaymentKind, extras?: Record<string, number>) {
+    let project = await this.requireByEditKey(editKey);
     const product = await this.deps.catalog.product(project.productId);
+    if (extras && Object.keys(extras).length > 0) {
+      if (kind !== 'balance') throw AppError.validation({ extras: 'Дополнительные позиции добавляются при оплате остатка' });
+      project = await this.deps.repository.transaction(async (tx) => {
+        const locked = await this.lock(tx, { editKey });
+        assertLayoutApproved(await tx.latestLayout(locked.id));
+        try {
+          if (changeExtras(locked, product, extras)) await tx.update(locked);
+        } catch (error) {
+          if (error instanceof QuoteError) throw AppError.validation({ extras: error.message });
+          throw error;
+        }
+        return locked;
+      });
+    }
     const amount = amountDue(project, kind);
     if (kind === 'balance') assertLayoutApproved((await this.deps.repository.layouts(project.id))[0] ?? null);
 

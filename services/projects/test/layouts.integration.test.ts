@@ -20,6 +20,18 @@ const product = Product.parse({
   deposit: 10_000,
   productionDays: 7,
   formats: [{ id: 'a4-24', name: 'A4', description: 'A4', price: 25_000 }],
+  extras: [
+    {
+      id: 'guest-copy',
+      name: 'Экземпляр для гостей',
+      description: 'Копия',
+      unitPrice: 6_000,
+      maxQuantity: 20,
+      priceTiers: [{ minQuantity: 5, unitPrice: 5_000 }],
+    },
+    { id: 'gift-box', name: 'Коробка', description: 'Коробка', unitPrice: 3_500, maxQuantity: 5 },
+  ],
+  balanceUpsell: { perContributor: 'guest-copy', toggles: ['gift-box'] },
   collaboration: { enabled: true, contributorNoun: 'друзья', inviteTitle: 't', inviteDescription: 't' },
   steps: [
     { id: 'hero', title: 'Hero', audience: 'owner', fields: [{ id: 'name', type: 'text', label: 'Name', required: true }] },
@@ -185,6 +197,52 @@ describe('automatic layout', () => {
     const admin = (await http('GET', `/admin/projects/${id}`)).json();
     expect(admin.layouts).toHaveLength(1);
     expect(admin.layouts[0]).toMatchObject({ version: 1, status: 'approved', warnings: ['2 фото в формате HEIC не вошло в макет'] });
+  });
+
+  it('adds the extras picked next to the balance to the order, the invoice and the back office — until it is paid', async () => {
+    const { id, editKey } = await projectInDesign();
+    await bus.publishEnvelope(layoutGenerated(id, 1));
+    await settle();
+
+    // Not before the layout is approved, and never with the deposit.
+    const early = await http('POST', `/projects/${editKey}/checkout`, { kind: 'balance', extras: { 'guest-copy': 5 } });
+    expect(early.statusCode).toBe(409);
+    expect((await view(editKey)).quote.total).toBe(25_000);
+    await http('POST', `/projects/${editKey}/layout/approve`, { version: 1 });
+    expect((await http('POST', `/projects/${editKey}/checkout`, { kind: 'deposit', extras: { 'guest-copy': 1 } })).statusCode).toBe(422);
+    expect((await http('POST', `/projects/${editKey}/checkout`, { kind: 'balance', extras: { nope: 1 } })).statusCode).toBe(422);
+    expect((await http('POST', `/projects/${editKey}/checkout`, { kind: 'balance', extras: { 'guest-copy': 21 } })).statusCode).toBe(422);
+
+    // 5 copies at the volume price + the gift box: 25 000 + 25 000 + 3 500, the deposit of 10 000 is paid.
+    const checkout = await http('POST', `/projects/${editKey}/checkout`, { kind: 'balance', extras: { 'guest-copy': 5, 'gift-box': 1 } });
+    expect(checkout.statusCode).toBe(200);
+    expect(payments.at(-1)).toMatchObject({ projectId: id, kind: 'balance', amount: 43_500 });
+    let project = await view(editKey);
+    expect(project.quote).toMatchObject({ total: 53_500, deposit: 10_000, balance: 43_500 });
+    expect(project.quote.lines.map((l: { id: string; quantity: number; unitPrice: number }) => [l.id, l.quantity, l.unitPrice])).toEqual([
+      ['a4-24', 1, 25_000],
+      ['guest-copy', 5, 5_000],
+      ['gift-box', 1, 3_500],
+    ]);
+    const admin = (await http('GET', `/admin/projects/${id}`)).json();
+    expect(admin.quote.total).toBe(53_500);
+    const list = (await http('GET', `/admin/projects?q=${encodeURIComponent('Айгерим')}&limit=100`)).json();
+    expect(list.items.find((item: { id: string }) => item.id === id)?.total).toBe(53_500);
+
+    // Back from Kaspi without paying, the customer drops two copies: the invoice follows (4 at the base price).
+    await http('POST', `/projects/${editKey}/checkout`, { kind: 'balance', extras: { 'guest-copy': 4 } });
+    expect(payments.at(-1)).toMatchObject({ kind: 'balance', amount: 15_000 + 24_000 + 3_500 });
+
+    await bus.publish('payments.succeeded', { paymentId: `bal-${id}`, projectId: id, kind: 'balance', amount: 42_500 });
+    await settle();
+    project = await view(editKey);
+    expect(project.status).toBe('paid');
+
+    // Paid: the order is closed for extras.
+    const late = await http('POST', `/projects/${editKey}/checkout`, { kind: 'balance', extras: { 'guest-copy': 10 } });
+    expect(late.statusCode).toBe(409);
+    expect(late.json().error.message).toMatch(/WhatsApp/);
+    expect((await view(editKey)).quote.total).toBe(52_500);
   });
 
   it('sends change requests back to the AI with the comment, up to the limit, then to the studio', async () => {
