@@ -1,4 +1,4 @@
-import { AdminStats, Product, type CreatePaymentRequest, type PaymentView, type ProductInput } from '@px/contracts';
+import { AdminStats, contributionDeadline, Product, type CreatePaymentRequest, type PaymentView, type ProductInput } from '@px/contracts';
 import { createEnvelope } from '@px/service-kit';
 import { InMemoryEventBus } from '@px/service-kit/testing';
 import { sql } from 'drizzle-orm';
@@ -116,6 +116,8 @@ describe('project lifecycle', () => {
   it('collects contributions from invited people', async () => {
     const invite = (await http('GET', `/invites/${inviteKey}`)).json();
     expect(invite).toMatchObject({ subject: 'Айгерим', ownerName: 'Динара', acceptingContributions: true });
+    // No event date yet: nothing to promise the friends.
+    expect(invite.contributionDeadline).toBeNull();
 
     const bad = await http('POST', `/invites/${inviteKey}/contributions`, { authorName: 'Ерлан', answers: {} });
     expect(bad.statusCode).toBe(422);
@@ -134,6 +136,9 @@ describe('project lifecycle', () => {
     expect(res.statusCode).toBe(409);
     // The gift date from the questionnaire becomes the production deadline.
     expect((await http('GET', `/admin/projects/${projectId}`)).json().deadline).toBe('2026-12-12');
+    // Friends see until when they write: the event date minus production, layout and a day of buffer.
+    const invite = (await http('GET', `/invites/${inviteKey}`)).json();
+    expect(invite.contributionDeadline).toBe(contributionDeadline('2026-12-12', 7)?.toISOString() ?? null);
   });
 
   it('charges the deposit computed on the server and applies the payment event once', async () => {

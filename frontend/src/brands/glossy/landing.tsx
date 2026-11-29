@@ -64,7 +64,7 @@ function Page({ number, alt, sizes, className }: { number: number; alt: string; 
 export function GlossyLanding({ product, href }: LandingProps) {
   const guestCopy = product.extras.find((e) => e.id === 'guest-copy');
   const express = product.extras.find((e) => e.id === 'express');
-  const expressDays = Number(/(\d+)\s*дн/.exec(express?.description ?? '')?.[1]) || undefined;
+  const expressDays = express?.productionDays ?? (Number(/(\d+)\s*дн/.exec(express?.description ?? '')?.[1]) || undefined);
   const priceFrom = Math.min(...product.formats.map((f) => f.price));
   const pages = product.formats.map((f) => f.name.match(/\d+/)?.[0]).filter(Boolean).join(' или ');
   const create = href('/create');

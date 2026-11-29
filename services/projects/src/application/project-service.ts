@@ -7,6 +7,7 @@ import {
   calculateQuote,
   PROJECT_STATUSES_PAID,
   contributorSteps,
+  projectContributionDeadline,
   ownerSteps,
   QuoteError,
   validateStep,
@@ -289,6 +290,7 @@ export class ProjectService {
       acceptingContributions:
         product.collaboration.enabled && (project.status === 'draft' || project.status === 'deposit_paid'),
       contributionsCount: await this.deps.repository.countContributions(project.id),
+      contributionDeadline: projectContributionDeadline(product, project)?.toISOString() ?? null,
     };
   }
 

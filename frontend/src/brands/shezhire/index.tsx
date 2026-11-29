@@ -33,8 +33,6 @@ export const shezhireBrand: BrandDefinition = {
     workspaceTitle: (subject) => `Шежіре: ${subject}`,
     submitLabel: 'Передать материалы в работу',
     submitHint: 'После передачи мы начнём реставрацию и вёрстку книги. Новые воспоминания родных можно будет прислать через менеджера.',
-    inviteMessage: (subject, link) =>
-      `Собираем шежіре нашей семьи (${subject}). Добавьте, пожалуйста, что помните о старших и фото из своего альбома: ${link}`,
     draftCardsTitle: 'Родные',
     contributionThanks: 'Рахмет! Ваши воспоминания войдут в книгу рода.',
   },

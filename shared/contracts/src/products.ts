@@ -27,6 +27,8 @@ export const ProductExtra = z.object({
   description: z.string().min(1),
   unitPrice: Tenge,
   maxQuantity: z.number().int().positive().default(1),
+  /** Express production: days from the approved layout to delivery when this extra is in the order. */
+  productionDays: z.number().int().positive().optional(),
 });
 export type ProductExtra = z.infer<typeof ProductExtra>;
 

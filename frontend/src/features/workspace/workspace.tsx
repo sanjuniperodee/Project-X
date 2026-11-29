@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  eventDateOf,
   formatTenge,
   isAnswered,
   isEditable,
@@ -11,6 +12,7 @@ import {
   issueStyleOf,
   isStepComplete,
   ownerSteps,
+  projectContributionDeadline,
   type PaymentKind,
   type Product,
   type ProjectView,
@@ -42,7 +44,6 @@ export interface WorkspaceCopy {
   title: string;
   submitLabel: string;
   submitHint: string;
-  inviteMessage: string;
   draftCardsTitle: string;
 }
 
@@ -99,6 +100,12 @@ export function Workspace({
   const [openAnswer, setOpenAnswer] = useState<string | null>(null);
 
   const editable = isEditable(project.status);
+  // Until when friends write: follows the event date in the answers and express production in the order.
+  const contributionDeadline = useMemo(() => projectContributionDeadline(product, project), [product, project]);
+  const hasEventDateField = useMemo(
+    () => steps.some((s) => s.fields.some((f) => f.type === 'date' && f.role === 'eventDate')),
+    [steps],
+  );
   const active = steps.find((s) => s.id === activeId) ?? steps[0]!;
   const activeIndex = steps.indexOf(active);
   const completed = steps.filter((s) => isStepComplete(s, project.answers[s.id]));
@@ -715,11 +722,12 @@ export function Workspace({
           {project.status !== 'draft' && <PaymentPanel editKey={editKey} project={project} confirming={confirming && attempts < POLL_ATTEMPTS} />}
           {product.collaboration.enabled && (
             <InvitePanel
-              title={product.collaboration.inviteTitle}
-              description={`Отправьте ссылку: ${product.collaboration.contributorNoun} добавят истории и фото, не видя ответов друг друга.`}
+              product={product}
+              subject={project.subject}
               url={inviteUrl}
-              message={copy.inviteMessage}
-              count={project.contributions.length}
+              contributions={project.contributions}
+              deadline={contributionDeadline}
+              askEventDate={hasEventDateField && !eventDateOf(product, project.answers)}
               accepting={editable}
             />
           )}

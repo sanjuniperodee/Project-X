@@ -36,8 +36,6 @@ export const glossyBrand: BrandDefinition = {
     workspaceTitle: (subject) => `Номер про ${subject}`,
     submitLabel: 'Отправить в редакцию',
     submitHint: 'После отправки анкету нельзя будет менять: редактор начнёт работу над текстами.',
-    inviteMessage: (subject, link) =>
-      `Делаем журнал про ${subject} 🤫 Напишите историю или пожелание, это 5 минут. Только не проговоритесь! ${link}`,
     draftCardsTitle: 'Выносы на обложку',
     contributionThanks: 'Ваша история уже у редактора. Обещаем никому не говорить до выхода номера.',
   },
