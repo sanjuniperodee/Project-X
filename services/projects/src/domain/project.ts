@@ -1,5 +1,6 @@
 import {
   canTransition,
+  eventDateOf,
   isEditable,
   PAYMENT_DRIVEN_STATUSES,
   PROJECT_STATUS_LABELS,
@@ -168,13 +169,5 @@ export function attachDraft(project: Project, draft: Draft): void {
  * with `role: 'eventDate'`. Null when the product has no such field or it is empty.
  */
 export function deadlineFrom(product: Product, answers: Answers): string | null {
-  for (const step of product.steps) {
-    if (step.audience !== 'owner') continue;
-    for (const field of step.fields) {
-      if (field.type !== 'date' || field.role !== 'eventDate') continue;
-      const value = answers[step.id]?.[field.id];
-      if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-    }
-  }
-  return null;
+  return eventDateOf(product, answers);
 }

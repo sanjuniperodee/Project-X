@@ -70,6 +70,7 @@ export const glossy: ProductInput = {
       description: 'Печать и доставка за 3 дня после согласования макета.',
       unitPrice: 7_000,
       maxQuantity: 1,
+      productionDays: 3,
     },
   ],
   collaboration: {

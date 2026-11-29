@@ -47,7 +47,6 @@ export default async function WorkspacePage({ params, searchParams }: Props) {
           title: brand.copy.workspaceTitle(project.subject),
           submitLabel: brand.copy.submitLabel,
           submitHint: brand.copy.submitHint,
-          inviteMessage: brand.copy.inviteMessage(project.subject, inviteUrl),
           draftCardsTitle: brand.copy.draftCardsTitle,
         }}
       />

@@ -38,8 +38,6 @@ export interface BrandDefinition {
     workspaceTitle: (subject: string) => string;
     submitLabel: string;
     submitHint: string;
-    /** Message pre-filled in WhatsApp when sharing the invite link. */
-    inviteMessage: (subject: string, link: string) => string;
     contributionThanks: string;
     /** Heading above the AI draft's cards (cover lines, relatives, game deck). */
     draftCardsTitle: string;

@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { contributorSteps } from '@px/contracts';
+import { contributorSteps, formatDeadline } from '@px/contracts';
 import { findBrand } from '@/brands';
 import { ContributionForm } from '@/features/invite/contribution-form';
 import { api } from '@/shared/api/server';
@@ -29,6 +29,11 @@ export default async function InvitePage({ params }: { params: Promise<{ brand: 
       <p className="mt-5 max-w-[60ch] text-lg leading-relaxed">
         {product.collaboration.inviteDescription} Проект: <strong className="font-semibold">{invite.subject}</strong>.
       </p>
+      {invite.acceptingContributions && invite.contributionDeadline && (
+        <p className="mt-4 inline-block rounded-control border-2 border-ink px-3 py-2 text-[15px] font-semibold">
+          Напишите {formatDeadline(new Date(invite.contributionDeadline))}
+        </p>
+      )}
       <div className="mt-12">
         {invite.acceptingContributions && steps.length > 0 ? (
           <ContributionForm inviteKey={inviteKey} steps={steps} thanks={brand.copy.contributionThanks} />

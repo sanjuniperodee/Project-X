@@ -37,8 +37,6 @@ export const boardgameBrand: BrandDefinition = {
     workspaceTitle: (subject) => `Игра: ${subject}`,
     submitLabel: 'Отправить в производство',
     submitHint: 'После отправки мы соберём колоду и поле. Новые мемы из чата можно будет добавить на этапе макета.',
-    inviteMessage: (subject, link) =>
-      `Делаем настолку про нас (${subject}) 🎲 Закиньте свою историю, вопрос или мем — лучшие попадут в колоду: ${link}`,
     draftCardsTitle: 'Карточки колоды',
     contributionThanks: 'Есть! Ваша карточка в колоде. Посмотрим, кто её вытянет первым.',
   },

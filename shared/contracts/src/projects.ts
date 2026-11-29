@@ -197,6 +197,8 @@ export const InviteView = z.object({
   ownerName: z.string(),
   acceptingContributions: z.boolean(),
   contributionsCount: z.number().int().nonnegative(),
+  /** Until when friends write (see contributionDeadline); null without an event date or once it has passed. */
+  contributionDeadline: z.iso.datetime().nullable().default(null),
 });
 export type InviteView = z.infer<typeof InviteView>;
 
