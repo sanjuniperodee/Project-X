@@ -43,7 +43,7 @@ export const SAMPLE_PAGE_SIZE = { width: 910, height: 1287 };
  * Bump when the files are regenerated: the image optimiser and browsers cache by URL, and the
  * file names stay the same.
  */
-const VERSION = 10;
+const VERSION = 9;
 
 export const SAMPLE_PAGES: SamplePage[] = RUBRICS.map((rubric, i) => ({
   number: i + 1,
