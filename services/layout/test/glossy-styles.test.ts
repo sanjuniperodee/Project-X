@@ -216,12 +216,16 @@ describe('Cover Me scrapbook details', () => {
     expect(text).toContain('о выпуске');
   });
 
-  it('sets «Тогда» and «Сейчас» as captions of two prints turned towards each other', () => {
+  it('sets «Тогда» and «Сейчас» as a split-page editorial comparison with year numerals (no polaroids)', () => {
     const page = flat(build(withStyle('vogue')), 'then-now');
-    const prints = page.filter((e) => e.type === 'group' && e.elements.some((x) => x.type === 'image'));
-    expect(prints.map((p) => (p.type === 'group' ? Math.sign(p.rotate) : 0))).toEqual([-1, 1]);
+    const tiltedPrints = page.filter((e) => e.type === 'group' && e.rotate !== 0 && e.elements.some((x) => x.type === 'image'));
+    expect(tiltedPrints).toHaveLength(0);
+    const images = page.filter((e) => e.type === 'image');
+    expect(images).toHaveLength(2);
     expect(words(page)).toContain('Тогда');
     expect(words(page)).toContain('Сейчас');
+    expect(words(page)).toContain('1996');
+    expect(words(page)).toContain('2026');
   });
 
   it('prints the age on the cover of a birthday issue and not otherwise', () => {
@@ -561,5 +565,108 @@ describe('Cover Me front pages (Stage 2 variants)', () => {
     const allArticleText = longArticles.map(pageText).join(' ');
     expect(allArticleText).toContain('Если страшно — значит, надо делать');
     expect(allArticleText).toContain('Ну давайте уже!');
+  });
+});
+
+describe('Cover Me Stage 3 back-of-issue compositions', () => {
+  type El = ReturnType<typeof build>['pages'][number]['elements'][number];
+  const deep = (list: El[]): El[] => list.flatMap((e) => (e.type === 'group' ? [e, ...deep(e.elements)] : [e]));
+  const pageText = (page: ReturnType<typeof build>['pages'][number]) =>
+    deep(page.elements)
+      .flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join('')) : []))
+      .join(' ');
+
+  it('adapts «Тогда и сейчас» across 1 / 2 / 4+ childhood photos and missing current portrait without polaroids', () => {
+    const base = withStyle('vogue');
+    const photo = (id: string) => ({ id, url: `/api/media/files/${id}.jpg` });
+    // 2 childhood photos: both childhood photos + current portrait placed directly on then-now (3 images, no album).
+    const twoKids = build({
+      ...base,
+      answers: { ...base.answers, photos: { ...base.answers.photos, childhood: [photo('k0'), photo('k1')] } },
+    });
+    expect(twoKids.pages).toHaveLength(24);
+    const tnTwo = twoKids.pages.find((p) => p.kind === 'then-now')!;
+    expect(deep(tnTwo.elements).filter((e) => e.type === 'image')).toHaveLength(3);
+    expect(twoKids.pages.some((p) => p.kind === 'album')).toBe(false);
+
+    // No spare current portrait (only cover + childhood): renders childhood-only editorial without duplicating cover.
+    const noCurrent = build({
+      ...base,
+      answers: { ...base.answers, photos: { cover: [photo('cover0')], childhood: [photo('k0')], gallery: [] } },
+    });
+    expect(noCurrent.pages).toHaveLength(24);
+    const tnSolo = noCurrent.pages.find((p) => p.kind === 'then-now')!;
+    expect(deep(tnSolo.elements).filter((e) => e.type === 'image')).toHaveLength(1);
+
+    // 5 childhood photos (36p full source): split then-now + straight editorial album grid (no tilted groups).
+    const fullDoc = build(f.glossyFullSource());
+    expect(fullDoc.pages).toHaveLength(36);
+    const album = fullDoc.pages.find((p) => p.kind === 'album')!;
+    expect(deep(album.elements).some((e) => e.type === 'group' && e.rotate !== 0)).toBe(false);
+    expect(deep(album.elements).filter((e) => e.type === 'image')).toHaveLength(4);
+  });
+
+  it('replaces tilted pill labels on «Одним словом» and «Найди слова» with clean typographic layouts across 2 and 7 words', () => {
+    const base = withStyle('vogue');
+    const twoDoc = build(base);
+    const wordsTwo = twoDoc.pages.find((p) => p.kind === 'words')!;
+    const puzzleTwo = twoDoc.pages.find((p) => p.kind === 'puzzle')!;
+    // Zero tilted groups on words or puzzle pages.
+    expect(wordsTwo.elements.some((e) => e.type === 'group')).toBe(false);
+    expect(puzzleTwo.elements.some((e) => e.type === 'group')).toBe(false);
+    // 7 friends → strict 2-column typographic grid printing every word and attribution.
+    const seven = build({
+      ...base,
+      contributions: Array.from({ length: 7 }, (_, i) => ({
+        id: `f${i}`,
+        authorName: `Друг ${i + 1}`,
+        answers: { insight: { relation: 'Друг', oneWord: `Слово${i + 1}`, story: 'Короткая история.', wish: 'Удачи!', photos: [] } },
+        createdAt: `2026-11-0${i + 1}T10:00:00.000Z`,
+      })),
+    });
+    expect(seven.pages).toHaveLength(24);
+    const wordsSeven = seven.pages.find((p) => p.kind === 'words')!;
+    expect(wordsSeven.elements.some((e) => e.type === 'group')).toBe(false);
+    for (let i = 1; i <= 7; i++) expect(pageText(wordsSeven)).toContain(`СЛОВО${i}`);
+  });
+
+  it('limits vertical big-word photo pages to at most one per issue and uses no tilted polaroids in the photo story', () => {
+    const base = withStyle('vogue');
+    const gallery = Array.from({ length: 18 }, (_, i) => ({ id: `g${i}`, url: `/api/media/files/g${i}.jpg` }));
+    const doc = build({
+      ...base,
+      formatId: 'a4-36',
+      answers: { ...base.answers, issue: { focus: 'photos' }, photos: { cover: [{ id: 'cover0', url: '/api/media/files/cover0.jpg' }], gallery } },
+    });
+    expect(doc.pages).toHaveLength(36);
+    const photoPages = doc.pages.filter((p) => p.kind === 'photos');
+    expect(photoPages.length).toBeGreaterThanOrEqual(6);
+    const verticalPages = photoPages.filter((p) => p.elements.some((e) => e.type === 'group' && e.rotate === 90));
+    expect(verticalPages.length).toBeLessThanOrEqual(1);
+    const tiltedPrints = photoPages.filter((p) =>
+      p.elements.some((e) => e.type === 'group' && e.rotate !== 90 && e.elements.some((x) => x.type === 'image')),
+    );
+    expect(tiltedPrints).toHaveLength(0);
+  });
+
+  it('scales short quotes (<=4 words) larger than longer quotes on poster pages', () => {
+    const base = withStyle('vogue');
+    const doc = build({
+      ...base,
+      formatId: 'a4-36',
+      answers: {
+        ...base.answers,
+        photos: { cover: [{ id: 'cover0', url: '/api/media/files/cover0.jpg' }], gallery: Array.from({ length: 4 }, (_, i) => ({ id: `g${i}`, url: `/api/media/files/g${i}.jpg` })) },
+      },
+    });
+    expect(doc.pages).toHaveLength(36);
+    const quotes = doc.pages.filter((p) => p.kind === 'quote');
+    const shortPage = quotes.find((p) => pageText(p).includes('Ну давайте уже') || pageText(p).includes('Объехать Казахстан'));
+    const longPage = quotes.find((p) => pageText(p).includes('велосипеде'));
+    const maxFontSize = (p: (typeof quotes)[number]) =>
+      Math.max(...p.elements.flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.style.size) : [0])));
+    expect(shortPage).toBeDefined();
+    expect(longPage).toBeDefined();
+    expect(maxFontSize(shortPage!)).toBeGreaterThan(maxFontSize(longPage!) * 1.4);
   });
 });

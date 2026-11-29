@@ -1,7 +1,6 @@
-import { luminance } from '../domain/color';
-import { A4, mm } from '../domain/document';
+import { A4, mm, type Box } from '../domain/document';
 import { isMany } from '@px/contracts';
-import { label, rng, tilt } from './glossy-decor';
+import { rng, tilt } from './glossy-decor';
 import { BOTTOM, CONTENT, folio, GUTTER, MARGIN, palette, plural, rubricHeader, rule, type Issue, type Styles, type Surface } from './glossy-kit';
 import type { Composer } from './template';
 
@@ -72,7 +71,11 @@ export function quizQuestions(c: Composer, issue: Issue, sign: string | undefine
 
 const LETTERS = ['А', 'Б', 'В'];
 
-/** «Тест для гостей»: questions in flat hairline-bordered editorial cards, scale of results, upside-down answer key. */
+/**
+ * «Тест для гостей»: shadow-free numbered editorial grid (no card boxes or shadows),
+ * adapting deterministically to 4 (2×2), 5 (1 full-width lead + 2×2), or 6 (2×3) questions,
+ * with scoring scale and upside-down answer key on the grid.
+ */
 export function quizPage(c: Composer, s: Styles, issue: Issue, questions: QuizQuestion[], surface: Surface = 'tint') {
   const t = s.t;
   const p = palette(t, surface);
@@ -85,40 +88,96 @@ export function quizPage(c: Composer, s: Styles, issue: Issue, questions: QuizQu
     size: 42,
     minSize: 20,
     maxLines: 2,
-    gapAfter: mm(7),
+    rule: 'strong',
+    gapAfter: mm(6),
   });
+
   const footer = mm(32);
-  const rows = Math.ceil(questions.length / 2);
-  const cellW = (CONTENT.w - GUTTER) / 2;
-  const cellH = Math.min(mm(62), (A4.h - BOTTOM - footer - top) / rows);
-  const cardFill = t.card;
-  const cardInk = t.id === 'noir' ? t.ink : '#1c1a19';
-  const cardAccent = t.accent === cardFill ? cardInk : t.accent;
-  questions.forEach((q, i) => {
-    const x = MARGIN + (i % 2) * (cellW + GUTTER);
-    const y = top + Math.floor(i / 2) * cellH;
-    const card = { x, y: y + mm(1.5), w: cellW, h: cellH - mm(4.5) };
-    c.rect(page, card, cardFill, { stroke: { color: t.hairline, width: 0.6 } });
-    // Number tag aligned cleanly to the card's top-left corner.
-    c.fit(page, String(i + 1).padStart(2, '0'), { font: t.fonts.numeral, size: 14, leading: 1, color: cardAccent }, { x: card.x + mm(6), y: card.y + mm(4.5), w: mm(12), h: mm(6) }, { minSize: 9, maxLines: 1 });
-    const qh = c.fit(page, q.question, { font: t.fonts.display, size: 15, leading: 1.14, color: cardInk, uppercase: t.headlineUppercase }, { x: card.x + mm(6), y: card.y + mm(11), w: card.w - mm(12), h: mm(16) }, { minSize: 9, maxLines: 3 });
-    const oy = card.y + mm(13.5) + qh;
-    const step = Math.min(mm(10), (card.y + card.h - mm(3) - oy) / q.options.length);
-    q.options.forEach((option, k) => {
-      const cy = oy + k * step + step / 2;
-      page.elements.push({ type: 'ellipse', cx: card.x + mm(9.5), cy, rx: mm(2.6), ry: mm(2.6), stroke: { color: cardAccent, width: 0.8 } });
-      c.fit(page, LETTERS[k]!, { font: t.fonts.sansBold, size: 7.5, leading: 1, color: cardInk, align: 'center' }, { x: card.x + mm(6.9), y: cy - mm(2), w: mm(5.2), h: mm(4) }, { minSize: 6, maxLines: 1, verticalAlign: 'middle' });
-      c.fit(page, option, { font: t.fonts.body, size: 10.5, leading: 1.2, color: cardInk }, { x: card.x + mm(15), y: cy - step / 2, w: card.w - mm(20), h: step }, { minSize: 7, maxLines: 2, verticalAlign: 'middle' });
+  const area: Box = { x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - footer - top };
+  const colGap = mm(10);
+  const colW = (area.w - colGap) / 2;
+
+  const drawOptions = (options: string[], x: number, y: number, w: number, h: number, fontSize: number) => {
+    const step = Math.min(mm(11), h / Math.max(options.length, 1));
+    options.forEach((option, k) => {
+      const cy = y + k * step + step / 2;
+      page.elements.push({ type: 'ellipse', cx: x + mm(3.2), cy, rx: mm(2.6), ry: mm(2.6), stroke: { color: p.accent, width: 0.85 } });
+      c.fit(page, LETTERS[k]!, { font: t.fonts.sansBold, size: 7.2, leading: 1, color: p.ink, align: 'center' }, { x: x + mm(0.6), y: cy - mm(2), w: mm(5.2), h: mm(4) }, { minSize: 5.5, maxLines: 1, verticalAlign: 'middle' });
+      c.fit(page, option, { font: t.fonts.body, size: fontSize, leading: 1.22, color: p.ink }, { x: x + mm(8.5), y: cy - step / 2, w: w - mm(8.5), h: step }, { minSize: 7.5, maxLines: 2, verticalAlign: 'middle' });
     });
+  };
+
+  const drawCell = (q: QuizQuestion, idx: number, box: Box, spacious: boolean) => {
+    const numSize = spacious ? 22 : 16;
+    const numW = spacious ? mm(14) : mm(11);
+    c.fit(page, String(idx + 1).padStart(2, '0'), { font: t.fonts.numeral, size: numSize, leading: 1, color: p.accent }, { x: box.x, y: box.y + mm(3), w: numW, h: mm(9) }, { minSize: 10, maxLines: 1 });
+    const qX = box.x + numW + mm(1.5);
+    const qW = box.w - numW - mm(1.5);
+    const qh = c.fit(
+      page,
+      q.question,
+      { font: t.fonts.display, size: spacious ? 17 : 15, leading: 1.12, color: p.ink, uppercase: t.headlineUppercase },
+      { x: qX, y: box.y + mm(3.5), w: qW, h: mm(17) },
+      { minSize: 9.5, maxLines: 3 },
+    );
+    const oy = box.y + Math.max(mm(12), qh + mm(6));
+    drawOptions(q.options, box.x, oy, box.w, box.y + box.h - oy - mm(3), spacious ? 11.2 : 10.2);
+  };
+
+  const list = questions.slice(0, 6);
+  const hasLead = list.length === 5;
+  let gridY = area.y;
+  let gridItems = list;
+
+  if (hasLead) {
+    // 5 questions: full-width lead question across the top (question left, options right), then a clean 2×2 grid below.
+    const leadH = area.h * 0.29;
+    const lead = list[0]!;
+    c.fit(page, '01', { font: t.fonts.numeral, size: 28, leading: 1, color: p.accent }, { x: area.x, y: area.y + mm(2), w: mm(16), h: mm(12) }, { minSize: 14, maxLines: 1 });
+    c.fit(
+      page,
+      lead.question,
+      { font: t.fonts.display, size: 20, leading: 1.1, color: p.ink, uppercase: t.headlineUppercase },
+      { x: area.x + mm(18), y: area.y + mm(3), w: colW - mm(18), h: leadH - mm(6) },
+      { minSize: 11, maxLines: 4 },
+    );
+    drawOptions(lead.options, area.x + colW + colGap, area.y + mm(2), colW, leadH - mm(5), 11);
+    gridY = area.y + leadH;
+    gridItems = list.slice(1);
+    rule(c, s, page, area.x, gridY, area.w, { variant: 'hairline', surface });
+  }
+
+  const rows = Math.ceil(gridItems.length / 2);
+  const rowH = (area.y + area.h - gridY) / Math.max(rows, 1);
+  const spacious = list.length <= 4;
+  // Subtle central vertical rule dividing the two columns of the numbered grid.
+  const midX = area.x + colW + colGap / 2;
+  c.line(page, { x: midX, y: gridY + mm(2) }, { x: midX, y: area.y + area.h - mm(2) }, p.rule, 0.5);
+
+  gridItems.forEach((q, i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const x = area.x + col * (colW + colGap);
+    const y = gridY + row * rowH;
+    if (row > 0 && col === 0) rule(c, s, page, area.x, y, area.w, { variant: 'hairline', surface });
+    drawCell(q, (hasLead ? 1 : 0) + i, { x, y, w: colW, h: rowH }, spacious);
   });
-  // Results and the key: the key is printed upside down, so nobody reads it by accident.
-  const fy = A4.h - BOTTOM - footer + mm(4);
+
+  // Results scale and upside-down answer key anchored cleanly to the bottom grid.
+  const fy = A4.h - BOTTOM - footer + mm(3);
   rule(c, s, page, MARGIN, fy, CONTENT.w, { variant: 'strong', surface });
-  const n = questions.length;
-  const scale = [`${n - 1}–${n}: вы — близкий круг`, `${Math.ceil(n / 2)}–${n - 2}: друг, но есть что обсудить`, `0–${Math.ceil(n / 2) - 1}: срочно на кофе с героем номера`];
-  scale.forEach((line, i) => c.fit(page, line, { ...s.label, color: p.ink, size: 7 }, { x: MARGIN + (i * CONTENT.w) / 3, y: fy + mm(4), w: CONTENT.w / 3 - mm(4), h: mm(8) }, { minSize: 5.5, maxLines: 2 }));
-  const key = `Ответы: ${questions.map((q, i) => `${i + 1} — ${LETTERS[q.answer]}`).join(',  ')}`;
-  const kb = { x: MARGIN, y: fy + mm(16), w: CONTENT.w, h: mm(6) };
+  const n = list.length;
+  const scale = [
+    `${n - 1}–${n}: вы — близкий круг`,
+    `${Math.ceil(n / 2)}–${n - 2}: друг, но есть что обсудить`,
+    `0–${Math.ceil(n / 2) - 1}: срочно на кофе с героем номера`,
+  ];
+  scale.forEach((line, i) =>
+    c.fit(page, line, { ...s.label, color: p.ink, size: 7 }, { x: MARGIN + (i * CONTENT.w) / 3, y: fy + mm(4.5), w: CONTENT.w / 3 - mm(4), h: mm(8) }, { minSize: 5.5, maxLines: 2 }),
+  );
+  rule(c, s, page, MARGIN, fy + mm(14), CONTENT.w, { variant: 'hairline', surface });
+  const key = `Ответы: ${list.map((q, i) => `${i + 1} — ${LETTERS[q.answer]}`).join(',  ')}`;
+  const kb = { x: MARGIN, y: fy + mm(17), w: CONTENT.w, h: mm(6) };
   tilt(page, 180, { x: kb.x + kb.w / 2, y: kb.y + kb.h / 2 }, (layer) => {
     c.fit(layer, key, { font: t.fonts.sansSemi, size: 8, leading: 1, color: p.muted, align: 'center', tracking: 0.6 }, kb, { minSize: 6, maxLines: 1, verticalAlign: 'middle' });
   });
@@ -176,7 +235,10 @@ export function wordSearch(words: string[], size: number, seed: string): { grid:
   return { grid, placed: words.filter((w) => placed.includes(w)) };
 }
 
-/** «Найди слова»: crisp letter grid on a straight editorial sheet, the words to cross out below. */
+/**
+ * «Найди слова»: crisp shadow-free letter grid on the editorial grid with a typographic word checklist below
+ * (no pill stickers, no shadows). Adapts list columns to word count (≤6 → 2 cols; 7–9 → 3 cols).
+ */
 export function puzzlePage(c: Composer, s: Styles, issue: Issue, words: string[], surface: Surface = 'accent') {
   const t = s.t;
   const p = palette(t, surface);
@@ -191,37 +253,79 @@ export function puzzlePage(c: Composer, s: Styles, issue: Issue, words: string[]
     size: 44,
     minSize: 22,
     maxLines: 2,
-    gapAfter: mm(9),
+    gapAfter: mm(7),
   });
-  const side = Math.min(CONTENT.w - mm(28), A4.h - BOTTOM - mm(44) - top);
-  const sheet = { x: (A4.w - side) / 2 - mm(7), y: top, w: side + mm(14), h: side + mm(14) };
-  const sheetFill = t.decor.print;
-  const ink = '#1c1a19';
-  c.rect(page, sheet, sheetFill, { stroke: { color: t.hairline, width: 0.6 } });
+
+  const cols = placed.length <= 6 ? 2 : 3;
+  const listRows = Math.ceil(placed.length / cols);
+  const listH = mm(12) + listRows * mm(9.5);
+  const availH = A4.h - BOTTOM - listH - mm(8) - top;
+  const useLightSheet = p.isDark || surface === 'accent';
+  const pad = useLightSheet ? mm(6) : 0;
+  const side = Math.min(CONTENT.w - 2 * pad - mm(14), availH - 2 * pad);
+  const gx = (A4.w - side) / 2;
+  const gy = top + pad;
+
+  const gridInk = useLightSheet ? '#1c1a19' : p.ink;
+  const innerRule = useLightSheet ? '#d6d0c8' : p.rule;
+  const outerBorder = useLightSheet ? '#1c1a19' : p.ink;
+
+  if (useLightSheet) {
+    const sheetFill = t.id === 'noir' ? '#f6f1e7' : t.decor.print;
+    c.rect(page, { x: gx - pad, y: top, w: side + 2 * pad, h: side + 2 * pad }, sheetFill, { stroke: { color: outerBorder, width: 0.7 } });
+  }
+
   const cell = side / size;
-  const gx = sheet.x + mm(7);
-  const gy = sheet.y + mm(7);
-  // Squared paper.
-  const lines: string[] = [];
-  for (let i = 0; i <= size; i++) lines.push(`M${(gx + i * cell).toFixed(2)} ${gy.toFixed(2)} v${side.toFixed(2)} M${gx.toFixed(2)} ${(gy + i * cell).toFixed(2)} h${side.toFixed(2)}`);
-  page.elements.push({ type: 'path', d: lines.join(' '), stroke: { color: '#d9d4cd', width: 0.4 } });
+  const innerLines: string[] = [];
+  for (let i = 1; i < size; i++) {
+    innerLines.push(`M${(gx + i * cell).toFixed(2)} ${gy.toFixed(2)} v${side.toFixed(2)} M${gx.toFixed(2)} ${(gy + i * cell).toFixed(2)} h${side.toFixed(2)}`);
+  }
+  page.elements.push({ type: 'path', d: innerLines.join(' '), stroke: { color: innerRule, width: 0.35 } });
+  c.rect(page, { x: gx, y: gy, w: side, h: side }, undefined, { stroke: { color: outerBorder, width: 1.0 } });
+
   grid.forEach((row, y) =>
     row.forEach((ch, x) => {
-      c.fit(page, ch, { font: t.fonts.sansSemi, size: cell * 0.5, leading: 1, color: ink, align: 'center' }, { x: gx + x * cell, y: gy + y * cell, w: cell, h: cell }, { minSize: 6, maxLines: 1, verticalAlign: 'middle' });
+      c.fit(
+        page,
+        ch,
+        { font: t.fonts.sansSemi, size: cell * 0.5, leading: 1, color: gridInk, align: 'center' },
+        { x: gx + x * cell, y: gy + y * cell, w: cell, h: cell },
+        { minSize: 6, maxLines: 1, verticalAlign: 'middle' },
+      );
     }),
   );
-  // The words to find, aligned cleanly in two rows.
-  const ly = sheet.y + sheet.h + mm(13);
-  const perRow = Math.ceil(placed.length / 2);
+
+  // Typographic word checklist aligned cleanly below the grid (no pill stickers).
+  const listTop = top + side + 2 * pad + mm(8);
+  const listW = useLightSheet ? side + 2 * pad : Math.max(side, CONTENT.w - mm(12));
+  const listX = (A4.w - listW) / 2;
+  rule(c, s, page, listX, listTop, listW, { variant: 'hairline', surface });
+  c.fit(
+    page,
+    'Слова для поиска',
+    { ...s.label, size: 7, color: surface === 'accent' ? p.ink : p.muted },
+    { x: listX, y: listTop + mm(2.5), w: listW, h: mm(4.5) },
+    { minSize: 5.5, maxLines: 1 },
+  );
+
+  const itemsY = listTop + mm(9);
+  const colW = (listW - GUTTER * (cols - 1)) / cols;
+  const rowStep = Math.min(mm(10), (A4.h - BOTTOM - itemsY) / Math.max(listRows, 1));
+  const boxSize = mm(2.6);
+  const checkColor = surface === 'accent' ? p.ink : p.accent;
   placed.forEach((word, i) => {
-    const row = Math.floor(i / perRow);
-    const inRow = row === 0 ? perRow : placed.length - perRow;
-    const cx = MARGIN + ((i - row * perRow + 0.5) * CONTENT.w) / inRow;
-    const even = i % 2 === 0;
-    const darkBg = luminance(p.bg) < 0.15;
-    const fill = even ? sheetFill : darkBg ? t.soft : '#1c1a19';
-    const textCol = even ? ink : darkBg ? t.ink : '#ffffff';
-    label(c, s, page, word, cx, ly + row * mm(12.5), { size: 11.5, fill, color: textCol, angle: 0, pill: true, maxWidth: CONTENT.w / inRow - mm(3) });
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = listX + col * (colW + GUTTER);
+    const y = itemsY + row * rowStep;
+    c.rect(page, { x, y: y + (rowStep - boxSize) / 2, w: boxSize, h: boxSize }, undefined, { stroke: { color: checkColor, width: 0.7 } });
+    c.fit(
+      page,
+      word,
+      { font: t.fonts.sansBold, size: cols === 2 ? 12 : 10.5, leading: 1, color: p.ink, tracking: 1.2, uppercase: true },
+      { x: x + boxSize + mm(3), y, w: colW - boxSize - mm(3), h: rowStep },
+      { minSize: 7, maxLines: 1, verticalAlign: 'middle' },
+    );
   });
   folio(c, s, page, issue, undefined, { surface });
 }

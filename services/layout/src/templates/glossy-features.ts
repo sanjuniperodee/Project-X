@@ -288,15 +288,17 @@ export function photoBoothPage(c: Composer, s: Styles, issue: Issue, page: Page,
   folio(c, s, page, issue, undefined, { surface });
 }
 
-/** One photo in the middle of a calm page with air around it and a caption in small capitals: a pause in the story. */
-export function airyPhotoPage(c: Composer, s: Styles, issue: Issue, page: Page, photo: PhotoRef, surface: Surface = 'paper') {
+/** One photo in the middle of a calm page with generous white space and a caption from the answers: a pause in the story. */
+export function airyPhotoPage(c: Composer, s: Styles, issue: Issue, page: Page, photo: PhotoRef, surface: Surface = 'paper', caption?: string) {
   const tall = photo.height > photo.width;
-  const w = tall ? mm(118) : CONTENT.w - mm(10);
-  const h = tall ? Math.min(w * (photo.height / photo.width), mm(170)) : w * Math.min(0.8, photo.height / photo.width);
+  const w = tall ? mm(116) : CONTENT.w - mm(8);
+  const h = tall ? Math.min(w * (photo.height / photo.width), mm(168)) : w * Math.min(0.76, photo.height / photo.width);
   const x = (A4.w - w) / 2;
-  const y = (A4.h - h) / 2 - mm(8);
-  c.image(page, photo, { x, y, w, h }, { focusY: 0.35 });
-  photoCaption(c, s, page, [issue.hero, issue.month].filter(Boolean).join('  ·  '), { x, y: y + h + mm(4), w, h: mm(4) }, { surface, credit: true });
+  const y = (A4.h - h) / 2 - mm(10);
+  c.image(page, photo, { x, y, w, h }, { focusY: 0.32 });
+  const text = caption?.trim() || [issue.hero, issue.month].filter(Boolean).join('  ·  ');
+  rule(c, s, page, x, y + h + mm(5), mm(16), { variant: 'accent', surface });
+  photoCaption(c, s, page, text, { x, y: y + h + mm(8.5), w, h: mm(10) }, { surface, credit: !caption?.trim(), maxLines: 2 });
   folio(c, s, page, issue, undefined, { surface });
 }
 

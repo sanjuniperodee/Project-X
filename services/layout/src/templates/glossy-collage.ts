@@ -1,6 +1,5 @@
-import { luminance } from '../domain/color';
 import { A4, BLEED, mm, type Box, type PhotoRef } from '../domain/document';
-import { figure, hasFigure, label, rng } from './glossy-decor';
+import { figure } from './glossy-decor';
 import { BOTTOM, CONTENT, folio, GUTTER, MARGIN, palette, rubricHeader, rule, TOP, type Issue, type Styles, type Surface } from './glossy-kit';
 import { tasteObject } from './glossy-objects';
 import type { Composer } from './template';
@@ -173,50 +172,171 @@ export function numbersCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, 
   folio(c, s, page, issue, undefined, { surface: resolved });
 }
 
-/** «Одним словом»: every friend's word around the hero, set on the rhythm plan's accent/loud surface. */
-export function wordsCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, words: Array<{ word: string; author: string }>, photo: PhotoRef | undefined, surface: Surface = 'accent') {
+/**
+ * «Одним словом»: clean typographic composition scaled deterministically by word count
+ * (2–3 words → monumental display bands; 4–5 → structured editorial ledger; 6–8 → strict 2-column typographic grid).
+ * No tilted pill stickers or cut-out halos; an optional portrait sits in its own straight rectangular grid slot.
+ */
+export function wordsCollage(
+  c: Composer,
+  s: Styles,
+  issue: Issue,
+  r: Rubric,
+  words: Array<{ word: string; author: string }>,
+  photo: PhotoRef | undefined,
+  surface: Surface = 'accent',
+) {
   const t = s.t;
   const p = palette(t, surface);
   const page = c.addPage('words', A4, p.bg);
+  const list = words.slice(0, 8);
+  const deckText = r.deck || `Друзья описали ${issue.name.acc} — каждому дали одно слово`;
+  const kickerText = /одним словом/i.test(r.title) ? 'Говорят друзья' : 'Одним словом';
+  const noteColor = surface === 'paper' || surface === 'tint' ? p.muted : p.ink;
+
+  // Variant 3 (6–8 words): compact header + optional straight portrait inset beside header, then a strict 2-column grid.
+  if (list.length >= 6) {
+    const headerW = photo ? CONTENT.w * 0.62 : CONTENT.w;
+    let top = rubricHeader(c, s, page, {
+      kicker: kickerText,
+      title: r.title,
+      deck: deckText,
+      w: headerW,
+      surface,
+      size: 42,
+      minSize: 20,
+      maxLines: 2,
+      titleMaxH: mm(34),
+      gapAfter: mm(6),
+    });
+    if (photo) {
+      const pw = CONTENT.w - headerW - GUTTER;
+      const ph = Math.max(mm(54), top - TOP - mm(2));
+      figure(c, s, page, photo, { x: A4.w - MARGIN - pw, y: TOP, w: pw, h: ph });
+      top = Math.max(top, TOP + ph + mm(8));
+    }
+    const area: Box = { x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top };
+    const cols = 2;
+    const rows = Math.ceil(list.length / cols);
+    const colW = (area.w - 2 * GUTTER) / cols;
+    const rowH = area.h / rows;
+    list.forEach((entry, i) => {
+      const isLastOdd = list.length % 2 === 1 && i === list.length - 1;
+      const col = isLastOdd ? 0 : i % cols;
+      const row = Math.floor(i / cols);
+      const x = area.x + col * (colW + 2 * GUTTER);
+      const cellW = isLastOdd ? area.w : colW;
+      const y = area.y + row * rowH;
+      rule(c, s, page, x, y, cellW, { variant: 'hairline', surface });
+      const italic = (row + col) % 2 === 1;
+      const wordColor = italic ? p.accent : p.ink;
+      const authorH = mm(6.5);
+      const wordBox: Box = { x, y: y + mm(3.5), w: cellW, h: rowH - authorH - mm(6.5) };
+      c.fit(
+        page,
+        entry.word,
+        {
+          font: italic ? t.fonts.displayItalic : t.fonts.display,
+          size: isLastOdd ? 48 : list.length <= 6 ? 42 : 36,
+          leading: 0.98,
+          color: wordColor,
+          uppercase: true,
+          tracking: t.headlineTracking,
+          align: isLastOdd ? 'center' : 'left',
+        },
+        wordBox,
+        { minSize: 16, maxLines: entry.word.trim().includes(' ') ? 2 : 1, verticalAlign: 'middle' },
+      );
+      c.fit(
+        page,
+        `— ${entry.author}`,
+        { font: t.fonts.sansSemi, size: 8, leading: 1.1, color: noteColor, tracking: 0.6, align: isLastOdd ? 'center' : 'left' },
+        { x, y: y + rowH - authorH - mm(1.5), w: cellW, h: authorH },
+        { minSize: 6, maxLines: 1, verticalAlign: 'middle' },
+      );
+    });
+    // Closing bottom hairline.
+    if (list.length % 2 === 1) {
+      rule(c, s, page, area.x, area.y + area.h, area.w, { variant: 'hairline', surface });
+    } else {
+      for (let col = 0; col < cols; col++) {
+        rule(c, s, page, area.x + col * (colW + 2 * GUTTER), area.y + area.h, colW, { variant: 'hairline', surface });
+      }
+    }
+    folio(c, s, page, issue, undefined, { surface });
+    return;
+  }
+
+  // Variants 1 (2–3 words) and 2 (4–5 words): full header, then monumental typographic stack beside a clean rectangular portrait (or full-width).
   const top = rubricHeader(c, s, page, {
-    kicker: /одним словом/i.test(r.title) ? 'Говорят друзья' : 'Одним словом',
+    kicker: kickerText,
     title: r.title,
-    deck: r.deck || `Друзья описали ${issue.name.acc} — каждому дали одно слово`,
+    deck: deckText,
     surface,
     size: 46,
     minSize: 22,
     maxLines: 2,
-    gapAfter: mm(10),
+    rule: 'hairline',
+    gapAfter: mm(8),
   });
-  const list = words.slice(0, 8);
+  const area: Box = { x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top };
+  const huge = list.length <= 3;
+
+  let textX = area.x;
+  let textW = area.w;
   if (photo) {
-    const fw = A4.w * 0.46;
-    figure(c, s, page, photo, { x: (A4.w - fw) / 2, y: top + mm(20), w: fw, h: A4.h + BLEED - top - mm(20) + (hasFigure(photo) ? 0 : -BLEED - BOTTOM - mm(6)) });
+    const photoW = area.w * (huge ? 0.38 : 0.35);
+    const photoLeft = huge;
+    const px = photoLeft ? area.x : area.x + area.w - photoW;
+    figure(c, s, page, photo, { x: px, y: area.y, w: photoW, h: area.h });
+    textX = photoLeft ? area.x + photoW + mm(9) : area.x;
+    textW = area.w - photoW - mm(9);
   }
-  const darkBg = luminance(p.bg) < 0.15;
-  const fills = (darkBg ? [t.decor.print, t.soft, t.paper] : [t.decor.print, '#1c1a19', t.soft]).filter((v, i, a) => a.indexOf(v) === i && v !== p.bg);
-  const paletteFills = fills.length > 0 ? fills : [t.decor.print, '#1c1a19'];
-  const random = rng(`${issue.hero}:words`);
-  const left = Math.ceil(list.length / 2);
-  const rows = Math.max(left, list.length - left);
-  const step = (A4.h - BOTTOM - mm(20) - top) / rows;
-  list.forEach((w, i) => {
-    const right = i >= left;
-    const row = right ? i - left : i;
-    // With a figure in the middle the labels keep to the sides; the top row may reach over the head.
-    const cx = photo ? (right ? A4.w * 0.775 : A4.w * 0.225) + (random() - 0.5) * mm(6) : right ? A4.w * 0.7 : A4.w * 0.3;
-    const cy = top + mm(8) + row * step + (right ? step * 0.45 : 0);
-    const fill = paletteFills[i % paletteFills.length]!;
-    label(c, s, page, w.word, cx, cy, {
-      size: photo ? 24 : 34,
-      fill,
-      color: luminance(fill) > 0.4 ? '#1c1a19' : '#ffffff',
-      angle: (i % 2 === 0 ? -1 : 1) * (1.5 + random() * 3),
-      pill: i % 3 === 1,
-      note: `— ${w.author}`,
-      noteColor: p.ink,
-      maxWidth: photo ? A4.w * 0.4 : A4.w * 0.46,
-    });
+
+  const rowH = area.h / Math.max(list.length, 1);
+  const maxFontSize = list.length <= 2 ? (photo ? 82 : 108) : list.length === 3 ? (photo ? 64 : 84) : photo ? 48 : 62;
+  list.forEach((entry, i) => {
+    const y = area.y + i * rowH;
+    if (i > 0) rule(c, s, page, textX, y, textW, { variant: 'hairline', surface });
+    const italic = i % 2 === 1;
+    const align = !photo && huge && i % 2 === 1 ? ('right' as const) : ('left' as const);
+    const wordColor = italic ? p.accent : p.ink;
+    const numH = huge ? 0 : mm(5.5);
+    if (!huge) {
+      c.fit(
+        page,
+        String(i + 1).padStart(2, '0'),
+        { font: t.fonts.numeral, size: 13, leading: 1, color: p.accent },
+        { x: textX, y: y + mm(3), w: mm(14), h: numH },
+        { minSize: 9, maxLines: 1 },
+      );
+    }
+    const authorH = mm(7);
+    const wordTop = y + (huge ? mm(5) : numH + mm(3.5));
+    const wordH = Math.max(mm(14), rowH - (wordTop - y) - authorH - mm(4));
+    c.fit(
+      page,
+      entry.word,
+      {
+        font: italic ? t.fonts.displayItalic : t.fonts.display,
+        size: maxFontSize,
+        leading: 0.96,
+        color: wordColor,
+        uppercase: true,
+        tracking: t.headlineTracking,
+        align,
+      },
+      { x: textX, y: wordTop, w: textW, h: wordH },
+      { minSize: 20, maxLines: entry.word.trim().includes(' ') ? 2 : 1, verticalAlign: 'middle' },
+    );
+    c.fit(
+      page,
+      `— ${entry.author}`,
+      { font: t.fonts.sansSemi, size: huge ? 9.5 : 8.5, leading: 1.1, color: noteColor, tracking: 0.8, align },
+      { x: textX, y: y + rowH - authorH - mm(2.5), w: textW, h: authorH },
+      { minSize: 6.5, maxLines: 1, verticalAlign: 'middle' },
+    );
   });
+  rule(c, s, page, textX, area.y + area.h, textW, { variant: 'hairline', surface });
   folio(c, s, page, issue, undefined, { surface });
 }

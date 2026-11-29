@@ -1,7 +1,7 @@
 import type { DraftArt, HeroName, MagazineRubric } from '@px/contracts';
 import { luminance } from '../domain/color';
 import { A4, BLEED, mm, type Box, type Page, type TextStyle } from '../domain/document';
-import { typeset } from '../domain/text';
+import { fitText, typeset } from '../domain/text';
 import type { GlossyTheme } from './glossy-themes';
 import type { Composer } from './template';
 
@@ -530,6 +530,21 @@ export function barcode(c: Composer, s: Styles, page: Page, box: Box, seed: stri
     x += width;
   }
   c.fit(page, `4 607${String(hash % 1_000_000).padStart(6, '0')} 01`, { font: s.t.fonts.sansSemi, size: 6.5, leading: 1, color, align: 'center', tracking: 1 }, { x: box.x, y: box.y + barsH + mm(1.2), w: box.w, h: mm(3) }, { minSize: 4, maxLines: 1 });
+}
+
+/** Measures the height `c.fit` would take without adding an element to a page (for optical vertical centering). */
+export function fitHeight(
+  c: Composer,
+  text: string,
+  style: TextStyle,
+  box: Box,
+  options: { minSize: number; maxLines?: number },
+): number {
+  if (!text.trim()) return 0;
+  const element = fitText(c.metrics, text, style, box, options);
+  if (!element) return 0;
+  const last = element.lines.at(-1)!;
+  return last.y + last.height;
 }
 
 export function plural(n: number, forms: [string, string, string]): string {
