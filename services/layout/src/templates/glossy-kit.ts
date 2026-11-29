@@ -13,6 +13,18 @@ export const GUTTER = mm(6);
 export const CONTENT: Box = { x: MARGIN, y: TOP, w: A4.w - 2 * MARGIN, h: A4.h - TOP - BOTTOM };
 export const FULL_BLEED: Box = { x: -BLEED, y: -BLEED, w: A4.w + 2 * BLEED, h: A4.h + 2 * BLEED };
 
+/** Split two or more entries into two non-empty columns of similar measured height. */
+export function balancedColumnBreak(heights: number[]): number {
+  const half = heights.reduce((sum, height) => sum + height, 0) / 2;
+  let height = heights[0]!;
+  for (let i = 1; i < heights.length - 1; i++) {
+    const next = height + heights[i]!;
+    if (Math.abs(next - half) >= Math.abs(height - half)) return i;
+    height = next;
+  }
+  return heights.length - 1;
+}
+
 /** Everything a page builder needs to know about the issue being set. */
 export interface Issue {
   hero: string;

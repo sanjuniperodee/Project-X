@@ -1,5 +1,5 @@
 import { mm, type Box, type Page } from '../domain/document';
-import { motif, sticker, tape, tilt } from './glossy-decor';
+import { motif, tape, tilt } from './glossy-decor';
 import type { Styles } from './glossy-kit';
 import type { Composer } from './template';
 
@@ -49,7 +49,7 @@ function player(c: Composer, s: Styles, layer: Page, box: Box, labelText: string
   const x = sleeve.x + side + r * 0.3 + mm(5);
   const w = card.x + card.w - pad - x;
   c.fit(layer, 'Сейчас играет', small(s, '#9d9aa3', 6), { x, y: card.y + pad + mm(1), w, h: mm(4) }, { minSize: 5, maxLines: 1 });
-  c.fit(layer, value, { font: t.fonts.display, size: 19, leading: 1.08, color: '#ffffff', uppercase: t.headlineUppercase }, { x, y: card.y + pad + mm(6), w, h: card.h * 0.42 }, { minSize: 10, maxLines: 2 });
+  c.fit(layer, value, { font: t.fonts.display, size: 36, leading: 1.08, color: '#ffffff', uppercase: t.headlineUppercase }, { x, y: card.y + pad + mm(6), w, h: card.h * 0.42 }, { minSize: 10, maxLines: 2 });
   const barY = card.y + card.h - pad - mm(11);
   c.line(layer, { x, y: barY }, { x: x + w, y: barY }, '#3b3a40', 1.6);
   c.line(layer, { x, y: barY }, { x: x + w * 0.38, y: barY }, t.accent, 1.6);
@@ -83,11 +83,9 @@ function ticket(c: Composer, s: Styles, layer: Page, box: Box, labelText: string
   layer.elements.push({ type: 'path', d: outline(0, 0), fill: t.accent });
   layer.elements.push({ type: 'line', from: { x: px, y: b.y + n + mm(1) }, to: { x: px, y: b.y + b.h - n - mm(1) }, color: t.onAccent, width: 0.7, dash: [2, 2] });
   const pad = mm(6);
-  c.fit(layer, 'Кино · билет № 001', small(s, t.onAccent, 6), { x: b.x + pad, y: b.y + pad, w: px - b.x - 2 * pad, h: mm(4) }, { minSize: 5, maxLines: 1 });
-  c.fit(layer, value, { font: t.fonts.display, size: 20, leading: 1.08, color: t.onAccent, uppercase: t.headlineUppercase }, { x: b.x + pad, y: b.y + pad + mm(6), w: px - b.x - 2 * pad, h: b.h - 2 * pad - mm(13) }, { minSize: 10, maxLines: 3 });
-  c.fit(layer, 'Ряд 1 · место 1 · смотреть вместе', small(s, t.onAccent, 5.5), { x: b.x + pad, y: b.y + b.h - pad - mm(3), w: px - b.x - 2 * pad, h: mm(4) }, { minSize: 4.5, maxLines: 1 });
-  sticker(layer, 'star', (px + b.x + b.w) / 2, b.y + b.h * 0.38, mm(10), t.onAccent);
-  c.fit(layer, 'Admit one', { ...small(s, t.onAccent, 5.5), align: 'center' }, { x: px + mm(1), y: b.y + b.h * 0.64, w: b.x + b.w - px - mm(2), h: mm(4) }, { minSize: 4.5, maxLines: 1 });
+  c.fit(layer, 'Кино · билет', small(s, t.onAccent, 6), { x: b.x + pad, y: b.y + pad, w: px - b.x - 2 * pad, h: mm(4) }, { minSize: 5, maxLines: 1 });
+  c.fit(layer, value, { font: t.fonts.display, size: 38, leading: 1.08, color: t.onAccent, uppercase: t.headlineUppercase }, { x: b.x + pad, y: b.y + pad + mm(6), w: px - b.x - 2 * pad, h: b.h - 2 * pad - mm(13) }, { minSize: 10, maxLines: 3 });
+  motif(layer, s, (px + b.x + b.w) / 2, b.y + b.h / 2, mm(13), { color: t.onAccent });
   void labelText;
 }
 

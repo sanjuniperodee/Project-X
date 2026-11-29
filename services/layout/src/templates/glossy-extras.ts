@@ -1,7 +1,7 @@
 import { A4, BLEED, mm, type Box, type PhotoRef } from '../domain/document';
 import type { Flowable } from '../domain/text';
 import { label, lockup, motif, print, rng, scriptWord, sprinkle, tape, tilt } from './glossy-decor';
-import { CONTENT, folio, GUTTER, kicker, MARGIN, TOP, BOTTOM, type Issue, type Styles } from './glossy-kit';
+import { balancedColumnBreak, CONTENT, folio, GUTTER, kicker, MARGIN, TOP, BOTTOM, type Issue, type Styles } from './glossy-kit';
 import { paragraphs, photoGrid, type Composer } from './template';
 
 /**
@@ -30,43 +30,57 @@ function poster(c: Composer, s: Styles, page: ReturnType<Composer['addPage']>, b
 
 const INK = '#2b2622';
 
-/** «Блиц»: quick questions as a chat — the question in a grey bubble, the answer shot back in the issue's colour. */
-export function blitzPage(c: Composer, s: Styles, issue: Issue, r: Rubric, items: Array<{ question: string; answer: string }>) {
+type BlitzItem = { question: string; answer: string };
+
+/** Each question stays with its answer. A longer answer takes more of its column. */
+function blitzColumn(c: Composer, s: Styles, page: ReturnType<Composer['addPage']>, items: BlitzItem[], box: Box, size: number, display: boolean) {
   const t = s.t;
-  const page = c.addPage('blitz', A4, t.soft);
-  const top = poster(c, s, page, 'Блиц', 'без раздумий', r);
-  const list = items.slice(0, 10);
-  const rows = Math.ceil(list.length / 2);
-  const cellW = (CONTENT.w - GUTTER * 2) / 2;
-  const cellH = Math.min(mm(52), (A4.h - BOTTOM - mm(2) - top) / rows);
-  const f = (v: number) => v.toFixed(2);
-  list.forEach((item, i) => {
-    const x = MARGIN + (i % 2) * (cellW + GUTTER * 2);
-    const y = top + Math.floor(i / 2) * cellH;
-    // The question, from the left.
-    const big = cellH > mm(40);
-    const qStyle = { font: t.fonts.sans, size: big ? 10.5 : 9, leading: 1.2, color: INK };
-    const qw = Math.min(cellW * 0.9, c.metrics.width(qStyle.font, item.question, qStyle.size) + mm(10));
-    const qh = big ? mm(10) : mm(8.5);
-    c.rect(page, { x, y, w: qw, h: qh }, t.decor.print, { radius: qh / 2 });
-    c.fit(page, item.question, qStyle, { x: x + mm(4.5), y, w: qw - mm(8), h: qh }, { minSize: 6, maxLines: 1, verticalAlign: 'middle' });
-    // The answer, from the right, sized to its text.
-    const aStyle = { font: t.fonts.display, size: big ? 20 : 15.5, leading: 1.12, color: t.onAccent, uppercase: t.headlineUppercase };
-    const maxW = cellW * 0.94;
-    const natural = c.metrics.width(aStyle.font, t.headlineUppercase ? item.answer.toLocaleUpperCase('ru-RU') : item.answer, aStyle.size) + mm(11);
-    const aw = Math.min(maxW, Math.max(mm(30), natural));
-    const lines = Math.min(3, Math.ceil(natural / maxW));
-    const ah = Math.min(cellH - qh - mm(8), mm(7) + lines * aStyle.size * aStyle.leading);
-    const ax = x + cellW - aw;
-    const ay = y + qh + mm(2.5);
-    page.elements.push({ type: 'rect', box: { x: ax + mm(0.8), y: ay + mm(1.2), w: aw, h: ah }, fill: '#000000', opacity: 0.13, radius: mm(5) });
-    c.rect(page, { x: ax, y: ay, w: aw, h: ah }, t.accent, { radius: mm(5) });
-    const tx = ax + aw - mm(5);
-    const ty = ay + ah;
-    page.elements.push({ type: 'path', d: `M${f(tx - mm(6))} ${f(ty - mm(2.5))} Q${f(tx)} ${f(ty)} ${f(tx + mm(4.5))} ${f(ty + mm(3))} Q${f(tx - mm(0.5))} ${f(ty + mm(0.5))} ${f(tx - mm(0.5))} ${f(ty - mm(5))} Z`, fill: t.accent });
-    c.fit(page, item.answer, aStyle, { x: ax + mm(5), y: ay + mm(1), w: aw - mm(10), h: ah - mm(2) }, { minSize: 9, maxLines: 3, verticalAlign: 'middle' });
+  const question = { ...s.question, font: t.fonts.sansSemi, size: display ? 13 : 11, color: t.ink, leading: 1.15 };
+  const answer = { font: display ? t.fonts.display : t.fonts.serif, size, leading: display ? 1.04 : 1.16, color: t.ink };
+  const heights = items.map(item => c.measure([{ text: item.question, style: question }], box.w)
+    + mm(6) + c.measure([{ text: item.answer, style: answer }], box.w));
+  const total = heights.reduce((sum, h) => sum + h, 0);
+  let y = box.y;
+  items.forEach((item, i) => {
+    const h = box.h * heights[i]! / total;
+    c.line(page, { x: box.x, y }, { x: box.x + box.w, y }, t.hairline, 0.6);
+    const qh = c.fit(page, item.question, question, { ...box, y: y + mm(3), h: mm(13) }, { minSize: 8, maxLines: 2 });
+    const answerY = y + mm(5) + qh;
+    c.fit(page, item.answer, answer, { ...box, y: answerY, h: y + h - answerY - mm(3) }, { minSize: 9, maxLines: 12 });
+    y += h;
   });
-  sprinkle(page, s, `${issue.hero}:blitz`, [{ x: A4.w - MARGIN - mm(12), y: TOP + mm(30) }, { x: A4.w / 2, y: top + cellH * rows - mm(2) }], mm(15));
+}
+
+export function blitzPage(c: Composer, s: Styles, issue: Issue, r: Rubric, items: BlitzItem[]) {
+  const shortList = items.length <= 3;
+  const interview = !shortList && items.reduce((n, item) => n + item.answer.length, 0) > 44 * items.length;
+  const page = c.addPage('blitz', A4, interview ? s.t.paper : s.t.soft);
+  const titleH = c.fit(page, r.title, { ...s.headline, size: interview ? 52 : 38 },
+    { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(39) }, { minSize: 19, maxLines: 2 });
+  let y = TOP + titleH + mm(4);
+  if (r.deck) y += c.fit(page, r.deck, s.deck, { x: MARGIN, y, w: CONTENT.w, h: mm(15) }, { minSize: 9, maxLines: 2 });
+  y += mm(9);
+  let rest = items;
+  if (shortList) {
+    blitzColumn(c, s, page, items, { x: MARGIN, y, w: CONTENT.w, h: A4.h - BOTTOM - y }, 94, true);
+  } else {
+    if (!interview) {
+      // The snappiest reply opens the page at display scale; its question travels with it.
+      const lead = items.reduce((best, item) => item.answer.length < best.answer.length ? item : best);
+      const h = (A4.h - BOTTOM - y) * 0.31;
+      blitzColumn(c, s, page, [lead], { x: MARGIN, y, w: CONTENT.w, h }, 70, true);
+      rest = items.filter(item => item !== lead);
+      y += h;
+    }
+    const w = (CONTENT.w - 2 * GUTTER) / 2;
+    const size = interview ? 23 : 26;
+    // Balance the two columns by their copy, preserving reading order down each one.
+    const weights = rest.map(item => mm(14) + c.measure([{ text: item.answer, style: { ...s.lede, size } }], w));
+    const split = balancedColumnBreak(weights);
+    [rest.slice(0, split), rest.slice(split)].forEach((group, col) => {
+      blitzColumn(c, s, page, group, { x: MARGIN + col * (w + 2 * GUTTER), y, w, h: A4.h - BOTTOM - y }, size, false);
+    });
+  }
   folio(c, s, page, issue);
 }
 
