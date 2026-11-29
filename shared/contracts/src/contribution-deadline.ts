@@ -69,6 +69,18 @@ export function projectContributionDeadline(
 const WEEKDAYS_GENITIVE = ['воскресенья', 'понедельника', 'вторника', 'среды', 'четверга', 'пятницы', 'субботы'];
 const MONTHS_GENITIVE = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 
+/** «12 декабря» for an ISO date (the calendar day as written, no time zone involved). */
+export function formatDayMonth(isoDate: string): string {
+  const match = ISO_DATE.exec(isoDate);
+  if (!match) return isoDate;
+  return `${Number(match[3])} ${MONTHS_GENITIVE[Number(match[2]) - 1] ?? ''}`.trim();
+}
+
+/** The Almaty calendar day `days` after `now`, as an ISO date. */
+export function almatyDateAfter(days: number, now: Date = new Date()): string {
+  return new Date(almaty(now).getTime() + days * DAY).toISOString().slice(0, 10);
+}
+
 /** The moment as Almaty wall-clock fields (read with getUTC*). */
 function almaty(date: Date): Date {
   return new Date(date.getTime() + ALMATY_UTC_OFFSET_HOURS * HOUR);

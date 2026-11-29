@@ -1,4 +1,4 @@
-import type { Product } from '@px/contracts';
+import { extraUnitPrice, type Product } from '@px/contracts';
 
 /**
  * Checks of the bot's text before it goes to the customer (borrowed from the MyBooks seller):
@@ -32,8 +32,10 @@ export function allowedAmounts(products: Product[], extra: number[] = []): Set<n
       out.add(f.price - p.deposit);
       let withExtras = [f.price];
       for (const e of p.extras) {
-        for (let q = 1; q <= Math.min(e.maxQuantity, 10); q++) out.add(e.unitPrice * q);
-        withExtras = withExtras.flatMap((sum) => [sum, ...Array.from({ length: Math.min(e.maxQuantity, 5) }, (_, i) => sum + e.unitPrice * (i + 1))]);
+        // Volume prices too: 5 guest copies at 5 000 each are 25 000.
+        for (const tier of e.priceTiers ?? []) out.add(tier.unitPrice);
+        for (let q = 1; q <= Math.min(e.maxQuantity, 10); q++) out.add(extraUnitPrice(e, q) * q);
+        withExtras = withExtras.flatMap((sum) => [sum, ...Array.from({ length: Math.min(e.maxQuantity, 5) }, (_, i) => sum + extraUnitPrice(e, i + 1) * (i + 1))]);
       }
       for (const sum of withExtras.slice(0, 500)) {
         out.add(sum);

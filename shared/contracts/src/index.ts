@@ -15,6 +15,7 @@ export * from './drafts';
 export * from './layouts';
 export * from './projects';
 export * from './contribution-deadline';
+export * from './upsell';
 export * from './payments';
 export * from './media';
 export * from './events';

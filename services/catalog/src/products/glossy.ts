@@ -56,6 +56,8 @@ export const glossy: ProductInput = {
       description: 'Такой же журнал — чтобы гости увезли домой.',
       unitPrice: 6_000,
       maxQuantity: 20,
+      // A copy for every friend who wrote: from 5 copies each costs less.
+      priceTiers: [{ minQuantity: 5, unitPrice: 5_000 }],
     },
     {
       id: 'gift-box',
@@ -73,6 +75,13 @@ export const glossy: ProductInput = {
       productionDays: 3,
     },
   ],
+  // Next to the balance payment: a copy for every friend who wrote and the gift box (express — when the date needs it).
+  balanceUpsell: { perContributor: 'guest-copy', toggles: ['gift-box'] },
+  // After the issue goes to print: the reaction video for the studio.
+  reactionVideo: {
+    gift: 'журнал',
+    offer: 'Пришлите видео — подарим экземпляр для гостей к следующему заказу или 5\u00a0000\u00a0₸ скидки.',
+  },
   collaboration: {
     enabled: true,
     contributorNoun: 'друзья',

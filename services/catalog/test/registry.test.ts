@@ -19,6 +19,16 @@ describe('ProductRegistry', () => {
     }
   });
 
+  it('sells Cover Me guest copies cheaper from five and offers them next to the balance', () => {
+    const glossy = registry.list().find((p) => p.id === 'glossy')!;
+    const four = calculateQuote(glossy, { formatId: 'a4-24', extras: { 'guest-copy': 4 } });
+    const five = calculateQuote(glossy, { formatId: 'a4-24', extras: { 'guest-copy': 5 } });
+    expect(four.lines[1]!.unitPrice).toBe(6_000);
+    expect(five.lines[1]).toMatchObject({ unitPrice: 5_000, total: 25_000 });
+    expect(glossy.balanceUpsell).toEqual({ perContributor: 'guest-copy', toggles: ['gift-box'] });
+    expect(glossy.reactionVideo?.offer).toMatch(/Пришлите видео/);
+  });
+
   it('asks every product for the tone of its texts, once and without making it required', () => {
     for (const product of registry.list()) {
       const tones = ownerSteps(product).flatMap((s) => s.fields).filter((f) => (f.type === 'choice' || f.type === 'select') && f.role === 'textTone');

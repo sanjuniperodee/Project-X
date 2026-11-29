@@ -20,6 +20,13 @@ export const ProductFormat = z.object({
 });
 export type ProductFormat = z.infer<typeof ProductFormat>;
 
+/** Volume price of an extra: from `minQuantity` pieces every piece costs `unitPrice`. */
+export const ExtraPriceTier = z.object({
+  minQuantity: z.number().int().min(2),
+  unitPrice: Tenge,
+});
+export type ExtraPriceTier = z.infer<typeof ExtraPriceTier>;
+
 /** Paid add-on, e.g. extra copies for guests or a framed canvas. */
 export const ProductExtra = z.object({
   id: Slug,
@@ -27,6 +34,8 @@ export const ProductExtra = z.object({
   description: z.string().min(1),
   unitPrice: Tenge,
   maxQuantity: z.number().int().positive().default(1),
+  /** Volume prices (see extraUnitPrice): the highest tier the quantity reaches wins. */
+  priceTiers: z.array(ExtraPriceTier).optional(),
   /** Express production: days from the approved layout to delivery when this extra is in the order. */
   productionDays: z.number().int().positive().optional(),
 });
@@ -41,6 +50,24 @@ export const Collaboration = z.object({
 });
 export type Collaboration = z.infer<typeof Collaboration>;
 
+/** What the workspace offers next to the balance payment, once the layout is approved (see balanceUpsell). */
+export const BalanceUpsell = z.object({
+  /** Extra offered one per friend who wrote in the issue (the guest copy): the quantity starts at their number. */
+  perContributor: Slug.optional(),
+  /** Yes/no extras offered when the order has none yet (the gift box). */
+  toggles: z.array(Slug).default([]),
+});
+export type BalanceUpsell = z.infer<typeof BalanceUpsell>;
+
+/** The card after the order goes to print: film the moment the hero opens the gift, send it to the studio. */
+export const ReactionVideo = z.object({
+  /** The gift in the accusative, as in «откроет журнал». */
+  gift: z.string().min(1),
+  /** What the customer gets for the video. */
+  offer: z.string().min(1),
+});
+export type ReactionVideo = z.infer<typeof ReactionVideo>;
+
 export const Product = z
   .object({
     id: ProductId,
@@ -54,6 +81,9 @@ export const Product = z
     extras: z.array(ProductExtra).default([]),
     steps: z.array(WizardStep).min(1),
     collaboration: Collaboration,
+    /** Express production is offered automatically when the event date needs it (an extra with productionDays). */
+    balanceUpsell: BalanceUpsell.optional(),
+    reactionVideo: ReactionVideo.optional(),
     b2b: z
       .object({
         priceFrom: Tenge,
@@ -69,6 +99,22 @@ export const Product = z
           path: ['formats', format.id],
           message: 'Format price must be at least the deposit',
         });
+      }
+    }
+    const extraIds = new Set(product.extras.map((e) => e.id));
+    const upsell = product.balanceUpsell;
+    for (const id of [...(upsell?.perContributor ? [upsell.perContributor] : []), ...(upsell?.toggles ?? [])]) {
+      if (!extraIds.has(id)) ctx.addIssue({ code: 'custom', path: ['balanceUpsell', id], message: 'Unknown extra' });
+    }
+    for (const extra of product.extras) {
+      for (const tier of extra.priceTiers ?? []) {
+        if (tier.minQuantity > extra.maxQuantity || tier.unitPrice >= extra.unitPrice) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['extras', extra.id, 'priceTiers'],
+            message: 'A volume price must be reachable and cheaper than the base price',
+          });
+        }
       }
     }
     const stepIds = new Set<string>();

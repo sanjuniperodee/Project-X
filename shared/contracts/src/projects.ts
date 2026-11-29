@@ -126,6 +126,11 @@ export type PaymentKind = z.infer<typeof PaymentKind>;
 
 export const CheckoutRequest = z.object({
   kind: PaymentKind,
+  /**
+   * Balance only: extras the customer changed next to the payment (extra id → new quantity, 0 removes). They go
+   * into the order first (see withExtras), then the invoice is made for the new remainder.
+   */
+  extras: z.record(z.string(), z.number().int().nonnegative()).optional(),
 });
 export type CheckoutRequest = z.infer<typeof CheckoutRequest>;
 

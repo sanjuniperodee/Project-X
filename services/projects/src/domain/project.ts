@@ -1,8 +1,11 @@
 import {
   canTransition,
   eventDateOf,
+  extrasOpen,
+  withExtras,
   isEditable,
   PAYMENT_DRIVEN_STATUSES,
+  PROJECT_STATUSES_PAID,
   PROJECT_STATUS_LABELS,
   type Answers,
   type Product,
@@ -58,7 +61,8 @@ export type ProjectRuleCode =
   | 'not_accepting_contributions'
   | 'no_layout_to_decide'
   | 'stale_layout'
-  | 'reopen_used';
+  | 'reopen_used'
+  | 'extras_closed';
 
 /** A business rule was violated by an otherwise well-formed request. */
 export class ProjectRuleViolation extends Error {
@@ -141,6 +145,31 @@ export function amountDue(project: Project, kind: PaymentKind): number {
   const due = project.quote.total - project.paidAmount;
   if (due <= 0) throw new ProjectRuleViolation('nothing_to_pay', 'Заказ уже оплачен полностью');
   return due;
+}
+
+/**
+ * The customer changes extras next to the balance payment (a copy for every friend, the gift box, express): the order
+ * total moves before the invoice is made, so the remainder, the Kaspi invoice and the back office read the same quote.
+ * Closed once the balance is paid. Throws QuoteError for unknown extras or quantities over the limit.
+ * Returns whether the order changed.
+ */
+export function changeExtras(project: Project, product: Pick<Product, 'extras'>, changes: Record<string, number>): boolean {
+  if (!extrasOpen(project)) {
+    throw new ProjectRuleViolation(
+      'extras_closed',
+      PROJECT_STATUSES_PAID.includes(project.status)
+        ? 'Заказ уже оплачен — дополнительные экземпляры можно заказать через WhatsApp'
+        : 'Дополнительные позиции можно добавить при оплате остатка, когда макет будет готов',
+    );
+  }
+  const quote = withExtras(product, project.quote, changes);
+  if (quote.total < project.paidAmount) {
+    throw new ProjectRuleViolation('extras_closed', 'Эту позицию уже нельзя убрать из заказа — напишите менеджеру');
+  }
+  if (JSON.stringify(quote) === JSON.stringify(project.quote)) return false;
+  project.quote = quote;
+  project.updatedAt = new Date();
+  return true;
 }
 
 /**

@@ -72,8 +72,8 @@ export function registerOwnerRoutes(app: FastifyInstance, projects: ProjectServi
 
   app.post('/projects/:editKey/checkout', async (request) => {
     const { editKey } = parseInput(EditKeyParams, request.params);
-    const { kind } = parseInput(CheckoutRequest, request.body);
-    return projects.checkout(editKey, kind);
+    const { kind, extras } = parseInput(CheckoutRequest, request.body);
+    return projects.checkout(editKey, kind, extras);
   });
 }
 

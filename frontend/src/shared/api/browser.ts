@@ -55,8 +55,9 @@ export const browserApi = {
   requestLayoutChanges: (editKey: string, body: { version?: number; comment: string }) =>
     call(`/projects/${key(editKey)}/layout/changes`, ProjectView, { method: 'POST', body }),
 
-  checkout: (editKey: string, kind: PaymentKind) =>
-    call(`/projects/${key(editKey)}/checkout`, CheckoutResponse, { method: 'POST', body: { kind } }),
+  /** `extras` (balance only): extras changed next to the pay button, added to the order before the invoice. */
+  checkout: (editKey: string, kind: PaymentKind, extras?: Record<string, number>) =>
+    call(`/projects/${key(editKey)}/checkout`, CheckoutResponse, { method: 'POST', body: extras ? { kind, extras } : { kind } }),
 
   contribute: (inviteKey: string, body: { authorName: string; answers: Answers }) =>
     call(`/invites/${key(inviteKey)}/contributions`, z.object({ id: z.string() }), { method: 'POST', body }),

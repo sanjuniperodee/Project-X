@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { formatTenge, type ProjectView } from '@px/contracts';
 import { Button } from '@/shared/ui/button';
 import { Notice } from '@/shared/ui/notice';
+import { BalanceUpsell, type BalanceUpsellState } from './balance-upsell';
 import { useCheckout } from './payment-panel';
 
 /**
@@ -26,6 +27,7 @@ export function NextAction({
   demoStarted = false,
   onDemo,
   onReview,
+  upsell,
 }: {
   editKey: string;
   project: ProjectView;
@@ -46,10 +48,14 @@ export function NextAction({
   demoStarted?: boolean;
   onDemo?: () => void;
   onReview: () => void;
+  /** The offer next to the balance (copies for friends, gift box, express) and the order with it. */
+  upsell?: BalanceUpsellState;
 }) {
   const { pending, error, pay } = useCheckout(editKey);
-  const { quote, status, layout } = project;
+  const { status, layout } = project;
+  const quote = upsell?.quote ?? project.quote;
   const due = quote.total - project.paidAmount;
+  let extra: ReactNode = null;
 
   let eyebrow = 'Сейчас';
   let title: string;
@@ -136,9 +142,12 @@ export function NextAction({
     );
   } else if (status === 'awaiting_approval' && layout?.status === 'approved' && due > 0) {
     title = 'Макет согласован';
-    text = 'Осталось оплатить — и отправляем в печать.';
+    text = upsell?.offer
+      ? 'Осталось оплатить — и отправляем в печать. Пока заказ открыт, можно добавить к нему:'
+      : 'Осталось оплатить — и отправляем в печать.';
+    if (upsell) extra = <BalanceUpsell upsell={upsell} paidAmount={project.paidAmount} />;
     action = (
-      <Button size="lg" className="w-full sm:w-auto" loading={pending === 'balance'} onClick={() => void pay('balance')}>
+      <Button id="pay-balance-top" size="lg" className="w-full sm:w-auto" loading={pending === 'balance'} onClick={() => void pay('balance', upsell?.extras)}>
         Оплатить остаток {formatTenge(due)}
       </Button>
     );
@@ -156,6 +165,7 @@ export function NextAction({
         </div>
       )}
       {text && <p className="mt-2 max-w-[62ch] leading-relaxed text-muted">{text}</p>}
+      {extra}
       {(action || secondary) && (
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           {action}

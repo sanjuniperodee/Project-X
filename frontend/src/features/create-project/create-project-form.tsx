@@ -11,6 +11,7 @@ import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui/button';
 import { describedBy, FieldShell, Input } from '@/shared/ui/form';
 import { Notice } from '@/shared/ui/notice';
+import { Stepper } from '@/shared/ui/stepper';
 
 export interface CreateProjectCopy {
   subjectLabel: string;
@@ -141,6 +142,7 @@ export function CreateProjectForm({ product, copy }: { product: Product; copy: C
                       <p className="mt-0.5 text-sm leading-relaxed text-muted">
                         {extra.description} {formatTenge(extra.unitPrice)}
                         {extra.maxQuantity > 1 && ' за штуку'}
+                        {extra.priceTiers?.map((tier) => `, от ${tier.minQuantity} шт. — ${formatTenge(tier.unitPrice)}`).join('')}
                       </p>
                     </div>
                     {extra.maxQuantity === 1 ? (
@@ -269,24 +271,6 @@ export function CreateProjectForm({ product, copy }: { product: Product; copy: C
         </p>
       </aside>
     </form>
-  );
-}
-
-function Stepper({ label, value, max, onChange }: { label: string; value: number; max: number; onChange: (v: number) => void }) {
-  const btn =
-    'flex size-10 items-center justify-center rounded-control border-2 border-line text-lg leading-none hover:border-ink disabled:opacity-40';
-  return (
-    <div className="flex items-center gap-2" role="group" aria-label={label}>
-      <button type="button" className={btn} onClick={() => onChange(Math.max(0, value - 1))} disabled={value === 0} aria-label="Убрать один">
-        −
-      </button>
-      <output aria-live="polite" className="w-8 text-center font-semibold tabular-nums">
-        {value}
-      </output>
-      <button type="button" className={btn} onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label="Добавить один">
-        +
-      </button>
-    </div>
   );
 }
 

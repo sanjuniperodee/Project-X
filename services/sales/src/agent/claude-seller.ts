@@ -156,7 +156,15 @@ export class ClaudeSeller implements SellerAgent {
                 deposit: p.deposit,
                 productionDays: p.productionDays,
                 formats: p.formats.map((f) => ({ formatId: f.id, name: f.name, description: f.description, price: f.price })),
-                extras: p.extras.map((e) => ({ extraId: e.id, name: e.name, description: e.description, unitPrice: e.unitPrice, maxQuantity: e.maxQuantity })),
+                extras: p.extras.map((e) => ({
+                  extraId: e.id,
+                  name: e.name,
+                  description: e.description,
+                  unitPrice: e.unitPrice,
+                  maxQuantity: e.maxQuantity,
+                  // From minQuantity pieces every piece costs unitPrice.
+                  ...(e.priceTiers?.length ? { volumePrices: e.priceTiers } : {}),
+                })),
                 friendsCanContribute: p.collaboration.enabled,
               })),
             );
