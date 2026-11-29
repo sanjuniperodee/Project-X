@@ -258,10 +258,11 @@ function tabloidCover(ctx: CanvasRenderingContext2D, p: PhotoLayers, c: CoverCon
 }
 
 function tenderCover(ctx: CanvasRenderingContext2D, p: PhotoLayers, c: CoverContent, f: CoverFonts) {
-  const paper = '#fdfaf7';
-  const ink = '#3b302c';
-  const muted = '#8c7d76';
-  const accent = '#b86f6a';
+  // The palette of «Нежность» in print (services/layout glossy-themes.ts): cream paper, espresso ink.
+  const paper = '#f8f3e9';
+  const ink = '#1e1a17';
+  const muted = '#7d7469';
+  const accent = '#2b2420';
   rect(ctx, FULL, paper);
   fit(ctx, 'cover me', { family: f.cormorant, weight: 300, italic: true, size: 150, leading: 0.85, color: ink, align: 'center' }, { x: mm(10), y: mm(8), w: W - mm(20), h: mm(44) }, { minSize: 70, maxLines: 1 });
   const strip = { x: mm(22), y: mm(52), w: W - mm(44), h: mm(5) };
@@ -277,7 +278,7 @@ function tenderCover(ctx: CanvasRenderingContext2D, p: PhotoLayers, c: CoverCont
     ctx.clip();
     p.shade('#2a201c', box.y + box.h - mm(60), box.y + box.h, 0.5, 'up');
     ctx.restore();
-  } else rect(ctx, box, '#f4e7e2');
+  } else rect(ctx, box, '#f1e9da');
   frame(ctx, { x: box.x - mm(4), y: box.y - mm(4), w: box.w + mm(8), h: box.h + mm(8) }, accent, 0.6);
 
   let y = box.y + box.h - mm(38);

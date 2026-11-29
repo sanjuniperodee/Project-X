@@ -183,23 +183,27 @@ const TABLOID: GlossyTheme = {
   restraint: { script: 2, stickers: 3, tape: true, tilt: 0.7 },
 };
 
+/**
+ * «Нежность»: a quiet editorial issue. Cream paper, espresso ink, tall light capitals with a
+ * script word across them, small stars; the photos bring the colour, the pages do not compete.
+ */
 const TENDER: GlossyTheme = {
   id: 'tender',
-  paper: '#fdfaf7',
-  ink: '#3b302c',
-  muted: '#8c7d76',
-  hairline: '#e5d9d1',
-  accent: '#b86f6a',
-  onAccent: '#ffffff',
-  soft: '#f4e7e2',
-  panel: '#f6efe9',
-  card: '#fffdfb',
-  dark: '#efe2db',
-  onDark: '#3b302c',
-  darkAccent: '#b86f6a',
-  darkRule: '#dccbc2',
+  paper: '#f8f3e9',
+  ink: '#1e1a17',
+  muted: '#7d7469',
+  hairline: '#dfd5c4',
+  accent: '#2b2420',
+  onAccent: '#f8f3e9',
+  soft: '#f1e9da',
+  panel: '#f3ecdf',
+  card: '#fffdf8',
+  dark: '#e9dfcd',
+  onDark: '#1e1a17',
+  darkAccent: '#2b2420',
+  darkRule: '#d3c7b3',
   onPhoto: '#ffffff',
-  shadow: '#2a201c',
+  shadow: '#1e1a17',
   fonts: {
     masthead: 'cormorant-300-italic',
     display: 'cormorant-600',
@@ -210,23 +214,23 @@ const TENDER: GlossyTheme = {
     sans: 'inter-400',
     sansSemi: 'inter-600',
     sansBold: 'inter-600',
-    numeral: 'cormorant-300-italic',
+    numeral: 'cormorant-400',
     body: 'inter-400',
     script: 'greatvibes-400',
     hand: 'caveat-600',
   },
   masthead: 'cover me',
   mastheadTracking: 0,
-  headlineUppercase: false,
-  headlineTracking: 0,
+  headlineUppercase: true,
+  headlineTracking: 0.8,
   kicker: 'text',
-  kickerColor: 'accent',
-  quotes: 'poster',
+  kickerColor: 'ink',
+  quotes: 'editorial',
   lockup: 'script',
   dropCap: true,
-  portraitShape: 'circle',
+  portraitShape: 'rect',
   cover: 'airy',
-  decor: { motif: 'heart', tape: '#e6c3bd', print: '#ffffff' },
+  decor: { motif: 'sparkle', tape: '#dccfb6', print: '#fffdf8' },
   restraint: { script: 3, stickers: 3, tape: true, tilt: 0.6 },
 };
 
@@ -284,26 +288,14 @@ export function isGlossyStyle(value: string): value is GlossyStyle {
 }
 
 /**
- * The theme of one issue. «Глянец» and «Нежность» take their accent from the cover photo
- * (a red sweater gives a deep red issue); «Таблоид» and «Нуар» keep their signature colours.
+ * The theme of one issue. «Глянец» takes its accent from the cover photo (a red sweater gives a
+ * deep red issue); the other styles keep their own palettes.
  */
 export function themeFor(style: string, coverVivid?: string): GlossyTheme {
   const base = THEMES[isGlossyStyle(style) ? style : 'vogue'];
-  if (!coverVivid || (base.id !== 'vogue' && base.id !== 'tender')) return base;
+  if (!coverVivid || base.id !== 'vogue') return base;
   const hsl = rgbToHsl(hexToRgb(coverVivid));
-  if (base.id === 'vogue') {
-    const accent = accentFrom(hsl);
-    // The colour marks details only (exclusive line, rules, numbers); pages stay white and warm grey.
-    return { ...base, accent, soft: hslToHex({ h: hsl.h, s: 0.18, l: 0.955 }) };
-  }
-  // Tender: the same hue, powdered.
-  const accent = hslToHex({ h: hsl.h, s: 0.35, l: 0.55 });
-  return {
-    ...base,
-    accent,
-    darkAccent: accent,
-    soft: hslToHex({ h: hsl.h, s: 0.35, l: 0.93 }),
-    dark: hslToHex({ h: hsl.h, s: 0.3, l: 0.9 }),
-    decor: { ...base.decor, tape: hslToHex({ h: hsl.h, s: 0.4, l: 0.82 }) },
-  };
+  const accent = accentFrom(hsl);
+  // The colour marks details only (exclusive line, rules, numbers); pages stay white and warm grey.
+  return { ...base, accent, soft: hslToHex({ h: hsl.h, s: 0.18, l: 0.955 }) };
 }

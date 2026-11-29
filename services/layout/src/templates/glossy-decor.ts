@@ -269,6 +269,12 @@ export function lockup(
     const size = line?.style.size ?? maxSize;
     const width = line?.width ?? box.w;
     const left = options.align === 'center' ? box.x + (box.w - width) / 2 : box.x;
+    // A second word that only decorates («Любимое навсегда») is rationed like the script words of the other styles.
+    if (!script.trim()) return size * 0.92;
+    if (DECORATIVE_SCRIPT.has(script)) {
+      if (s.budget.script <= 0) return size * 0.92;
+      s.budget.script--;
+    }
     const second = size * 0.82;
     const sw = Math.max(width, mm(80));
     c.fit(page, script, { font: t.fonts.displayItalic, size: second, leading: 1, color: options.scriptColor ?? t.accent }, { x: Math.min(left + width * 0.22, box.x + box.w - sw), y: box.y + size * 0.7, w: sw, h: second * 1.2 }, { minSize: 24, maxLines: 1 });

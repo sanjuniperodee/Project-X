@@ -226,7 +226,7 @@ describe('Cover Me scrapbook details', () => {
   });
 
   it('gives each style its own sticker and is the same on every build', () => {
-    expect(GLOSSY_STYLES.map((style) => themeFor(style).decor.motif)).toEqual(['kiss', 'star', 'heart', 'sparkle']);
+    expect(GLOSSY_STYLES.map((style) => themeFor(style).decor.motif)).toEqual(['kiss', 'star', 'sparkle', 'sparkle']);
     expect(JSON.stringify(build(withStyle('tender')).pages)).toBe(JSON.stringify(build(withStyle('tender')).pages));
   });
 });
