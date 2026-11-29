@@ -1,3 +1,4 @@
+import { luminance } from '../domain/color';
 import { A4, mm } from '../domain/document';
 import { isMany } from '@px/contracts';
 import { label, lockup, rng, sprinkle, tape, tilt } from './glossy-decor';
@@ -172,7 +173,8 @@ export function puzzlePage(c: Composer, s: Styles, issue: Issue, words: string[]
   const size = 11;
   const { grid, placed } = wordSearch(words, size, `${issue.hero}:puzzle`);
   const page = c.addPage('puzzle', A4, t.accent);
-  const second = t.cover === 'tabloid' ? t.soft : t.cover === 'noir' ? t.paper : t.ink;
+  const darkBg = luminance(t.accent) < 0.15;
+  const second = t.cover === 'tabloid' ? t.soft : t.cover === 'noir' ? t.paper : darkBg ? t.dark : t.ink;
   const used = lockup(c, s, page, 'Найди', 'слова', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { color: t.onAccent, scriptColor: second, maxSize: 96 });
   const sub = c.fit(page, `В квадрате ${plural(placed.length, ['спрятано', 'спрятаны', 'спрятано'])} ${placed.length} ${plural(placed.length, ['слово', 'слова', 'слов'])} из жизни ${issue.name.gen}: по горизонтали, вертикали и диагонали`, { ...s.deck, size: 14, color: t.onAccent }, { x: MARGIN, y: TOP + used + mm(1), w: CONTENT.w * 0.8, h: mm(13) }, { minSize: 10, maxLines: 2 });
   const top = TOP + used + sub + mm(9);
@@ -200,11 +202,13 @@ export function puzzlePage(c: Composer, s: Styles, issue: Issue, words: string[]
   // The words to find, as labels in two rows.
   const ly = sheet.y + sheet.h + mm(13);
   const perRow = Math.ceil(placed.length / 2);
+  const altFill = darkBg ? t.dark : '#1c1a19';
+  const altInk = darkBg ? ink : '#ffffff';
   placed.forEach((word, i) => {
     const row = Math.floor(i / perRow);
     const inRow = row === 0 ? perRow : placed.length - perRow;
     const cx = MARGIN + ((i - row * perRow + 0.5) * CONTENT.w) / inRow;
-    label(c, s, page, word, cx, ly + row * mm(12.5), { size: 11.5, fill: i % 2 === 0 ? t.decor.print : '#1c1a19', color: i % 2 === 0 ? ink : '#ffffff', angle: (i % 2 === 0 ? -1 : 1) * 2, pill: true, maxWidth: CONTENT.w / inRow - mm(3) });
+    label(c, s, page, word, cx, ly + row * mm(12.5), { size: 11.5, fill: i % 2 === 0 ? t.decor.print : altFill, color: i % 2 === 0 ? ink : altInk, angle: (i % 2 === 0 ? -1 : 1) * 2, pill: true, maxWidth: CONTENT.w / inRow - mm(3) });
   });
   folio(c, s, page, issue, undefined, t.onAccent);
 }

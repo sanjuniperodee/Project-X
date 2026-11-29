@@ -1,3 +1,4 @@
+import { luminance } from '../domain/color';
 import { mm, type Box, type Page, type PhotoRef, type TextStyle } from '../domain/document';
 import type { Styles } from './glossy-kit';
 import type { Composer } from './template';
@@ -302,9 +303,12 @@ export function lockup(
   s.budget.script--;
   const scriptSize = size * (t.fonts.script.startsWith('caveat') ? 0.5 : 0.66);
   const sw = Math.max(width * 0.9, mm(70));
-  // A marker hand sits under the word rather than across it: capitals over capitals do not read.
-  const drop = size * (t.fonts.script.startsWith('caveat') ? 0.8 : 0.52);
-  scriptWord(c, s, page, script, { x: Math.min(left + width * 0.3, box.x + box.w - sw), y: box.y + drop, w: sw, h: scriptSize * 1.25 }, { color: options.scriptColor ?? t.accent, angle: -6, size: scriptSize, align: 'left' });
+  const bigColor = options.color ?? t.ink;
+  const scriptColor = options.scriptColor ?? t.accent;
+  // A marker hand or monochrome script sits below the capitals rather than colliding through their strokes.
+  const sameTone = Math.abs(luminance(bigColor) - luminance(scriptColor)) < 0.18;
+  const drop = size * (t.fonts.script.startsWith('caveat') || sameTone ? 0.8 : 0.52);
+  scriptWord(c, s, page, script, { x: Math.min(left + width * 0.3, box.x + box.w - sw), y: box.y + drop, w: sw, h: scriptSize * 1.25 }, { color: scriptColor, angle: -6, size: scriptSize, align: 'left' });
   return Math.max(used, drop + scriptSize * 1.2);
 }
 

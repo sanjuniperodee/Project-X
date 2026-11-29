@@ -1,3 +1,4 @@
+import { luminance } from '../domain/color';
 import { mm, type Box, type Page } from '../domain/document';
 import { motif, tape, tilt } from './glossy-decor';
 import type { Styles } from './glossy-kit';
@@ -37,7 +38,8 @@ function player(c: Composer, s: Styles, layer: Page, box: Box, labelText: string
   const pad = mm(5);
   const side = card.h - 2 * pad;
   const sleeve = { x: card.x + pad, y: card.y + pad, w: side, h: side };
-  c.rect(layer, sleeve, t.accent, { radius: mm(1.5) });
+  const hi = luminance(t.accent) < 0.15 ? (luminance(t.dark) > 0.4 ? t.dark : '#e9dfcd') : t.accent;
+  c.rect(layer, sleeve, hi, { radius: mm(1.5) });
   // The record half out of its sleeve.
   const r = side * 0.44;
   const cx = sleeve.x + side * 0.62;
@@ -52,7 +54,7 @@ function player(c: Composer, s: Styles, layer: Page, box: Box, labelText: string
   c.fit(layer, value, { font: t.fonts.display, size: 36, leading: 1.08, color: '#ffffff', uppercase: t.headlineUppercase }, { x, y: card.y + pad + mm(6), w, h: card.h * 0.42 }, { minSize: 10, maxLines: 2 });
   const barY = card.y + card.h - pad - mm(11);
   c.line(layer, { x, y: barY }, { x: x + w, y: barY }, '#3b3a40', 1.6);
-  c.line(layer, { x, y: barY }, { x: x + w * 0.38, y: barY }, t.accent, 1.6);
+  c.line(layer, { x, y: barY }, { x: x + w * 0.38, y: barY }, hi, 1.6);
   layer.elements.push({ type: 'ellipse', cx: x + w * 0.38, cy: barY, rx: mm(1.3), ry: mm(1.3), fill: '#ffffff' });
   // Previous, play, next.
   const by = barY + mm(6.5);

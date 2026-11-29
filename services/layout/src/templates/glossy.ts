@@ -707,6 +707,11 @@ function dossierPage(c: Composer, s: Styles, issue: Issue, r: { title: string; d
   } else if (portrait) {
     const split = A4.w * 0.46;
     c.image(page, portrait, { x: -BLEED, y: -BLEED, w: split + BLEED, h: A4.h + 2 * BLEED }, { focusY: 0.25 });
+    if (c.pages.length % 2 === 0) {
+      c.rect(page, { x: -BLEED, y: A4.h - mm(28), w: split + BLEED, h: mm(28) + BLEED }, undefined, {
+        gradient: { color: t.shadow, stops: [[0, 0], [0.5, 0.14], [1, 0.4]] },
+      });
+    }
     x = split + mm(10);
   }
   const round = Boolean(portrait) && t.portraitShape === 'circle';
@@ -743,7 +748,8 @@ function dossierPage(c: Composer, s: Styles, issue: Issue, r: { title: string; d
     const h = c.fit(page, value, roomy ? { ...s.value, size: s.value.size * 1.3 } : s.value, { x: cx, y: rowY + mm(8), w: colW, h: round ? mm(10) : roomy ? step - mm(11) : mm(20) }, { minSize: 9, maxLines: round ? 1 : 3 });
     if (!round) y += h + mm(12);
   });
-  folio(c, s, page, issue);
+  const folioOnPhoto = Boolean(portrait) && !round && c.pages.length % 2 === 0;
+  folio(c, s, page, issue, undefined, folioOnPhoto ? t.onPhoto : t.muted);
 }
 
 function interviewSection(input: TemplateInput): { heading: string; body: string } | undefined {
@@ -1036,7 +1042,12 @@ function horoscopePage(c: Composer, s: Styles, issue: Issue, r: { title: string;
 
   const top = cy + outer + mm(14);
   const used = c.fit(page, r.title === sign.name ? `Звёзды ${about(issue.name)}` : r.title, { ...s.headline, size: 36, align: 'center' }, { x: MARGIN, y: top, w: CONTENT.w, h: mm(24) }, { minSize: 20, maxLines: 2 });
-  c.text(page, paragraphs(text).map((p) => ({ text: p, style: { ...s.lede, align: 'center' as const } })), { x: MARGIN + mm(14), y: top + used + mm(8), w: CONTENT.w - mm(28), h: A4.h - BOTTOM - (top + used + mm(8)) });
+  const textY = top + used + mm(10);
+  const textW = CONTENT.w - mm(24);
+  const textH = A4.h - BOTTOM - textY;
+  const set = (k: number) => paragraphs(text).map((p) => ({ text: p, style: { ...s.lede, size: s.lede.size * k, leading: 1.45, align: 'center' as const } }));
+  const scale = [1.35, 1.2, 1.1, 1].find((k) => c.measure(set(k), textW) <= textH - mm(8)) ?? 1;
+  c.text(page, set(scale), { x: MARGIN + mm(12), y: textY, w: textW, h: textH });
   folio(c, s, page, issue);
 }
 
@@ -1148,7 +1159,7 @@ function rulesPages(c: Composer, s: Styles, issue: Issue, r: { title: string; de
         const rh = minHeights[i]! + (h - minimum) * ideal[i]! / weight;
         c.line(page, { x, y: row }, { x: x + colW, y: row }, t.hairline);
         c.fit(page, count(i), { font: t.fonts.numeral, size: large ? 23 : 16, leading: 1, color: t.accent },
-          { x, y: row + mm(4), w: numW - mm(2), h: rh - mm(5) }, { minSize: 8, maxLines: 1 });
+          { x, y: row + mm(3), w: numW - mm(2), h: rh - mm(6) }, { minSize: 8, maxLines: 1, verticalAlign: large ? 'middle' : 'top' });
         c.fit(page, group[i]!, style, { x: x + numW, y: row + mm(3), w: bodyW, h: rh - mm(6) },
           { minSize: 12, maxLines: Math.max(1, Math.ceil(rh / 12)), verticalAlign: large ? 'middle' : 'top' });
         row += rh;
@@ -1223,6 +1234,65 @@ function friendsPages(c: Composer, s: Styles, issue: Issue, r: { title: string; 
 
   open(true);
   const available = A4.h - BOTTOM - top;
+
+  // Compact editorial spread for 2–3 friends when their stories fit comfortably on one page:
+  // real rectangular photos instead of tiny avatars, filling the page instead of leaving the bottom empty.
+  const allHavePhotos = friends.length >= 2 && friends.length <= 3 && friends.every((f) => f.photos.some((p) => !c.isUsed(p)));
+  if (allHavePhotos && total <= available * 1.15) {
+    if (friends.length === 2) {
+      const rowH = (available - mm(8)) / 2;
+      const pw = CONTENT.w * 0.44;
+      friends.forEach((friend, i) => {
+        const y0 = top + i * (rowH + mm(8));
+        if (i > 0) c.line(page!, { x: MARGIN, y: y0 - mm(4) }, { x: A4.w - MARGIN, y: y0 - mm(4) }, t.hairline, 0.6);
+        const photo = friend.photos.find((p) => !c.isUsed(p))!;
+        const flip = i % 2 === 1;
+        const px = flip ? A4.w - MARGIN - pw : MARGIN;
+        const tx = flip ? MARGIN : MARGIN + pw + GUTTER;
+        const tw = CONTENT.w - pw - GUTTER;
+        c.image(page!, photo, { x: px, y: y0, w: pw, h: rowH }, { focusY: 0.3 });
+        let ty = y0 + mm(2);
+        const nameH = c.fit(page!, friend.author, { ...s.author, size: s.author.size * 1.25 }, { x: tx, y: ty, w: tw, h: mm(14) }, { minSize: 11, maxLines: 2 });
+        ty += nameH + mm(1.5);
+        if (friend.relation) ty += c.fit(page!, friend.relation, { ...s.label, color: t.accent }, { x: tx, y: ty, w: tw, h: mm(4.5) }, { minSize: 5.5, maxLines: 1 }) + mm(4);
+        const flow = blockFlowables(friend);
+        c.text(page!, flow, { x: tx, y: ty, w: tw, h: y0 + rowH - ty });
+      });
+      folio(c, s, page!, issue);
+      return;
+    }
+    // 3 friends: lead friend across the top (photo left, story right), two friends in columns below.
+    const [lead, second, third] = friends as [Friend, Friend, Friend];
+    const leadH = available * 0.44;
+    const pw = CONTENT.w * 0.44;
+    const leadPhoto = lead.photos.find((p) => !c.isUsed(p))!;
+    c.image(page!, leadPhoto, { x: MARGIN, y: top, w: pw, h: leadH }, { focusY: 0.3 });
+    const ltx = MARGIN + pw + GUTTER;
+    const ltw = CONTENT.w - pw - GUTTER;
+    let lty = top + mm(1);
+    lty += c.fit(page!, lead.author, { ...s.author, size: s.author.size * 1.2 }, { x: ltx, y: lty, w: ltw, h: mm(13) }, { minSize: 11, maxLines: 2 }) + mm(1.5);
+    if (lead.relation) lty += c.fit(page!, lead.relation, { ...s.label, color: t.accent }, { x: ltx, y: lty, w: ltw, h: mm(4.5) }, { minSize: 5.5, maxLines: 1 }) + mm(3.5);
+    const leadStory = c.story(blockFlowables(lead), ltw);
+    c.flow(page!, leadStory, [{ x: ltx, y: lty, w: ltw, h: top + leadH - lty }]);
+
+    const rowY = top + leadH + mm(7);
+    c.line(page!, { x: MARGIN, y: rowY - mm(3.5) }, { x: A4.w - MARGIN, y: rowY - mm(3.5) }, t.hairline, 0.6);
+    const remH = A4.h - BOTTOM - rowY;
+    const photoH = Math.min(mm(54), remH * 0.48);
+    [second, third].forEach((friend, i) => {
+      const cx = MARGIN + i * (colW + GUTTER);
+      const photo = friend.photos.find((p) => !c.isUsed(p))!;
+      c.image(page!, photo, { x: cx, y: rowY, w: colW, h: photoH }, { focusY: 0.3 });
+      let ty = rowY + photoH + mm(4);
+      ty += c.fit(page!, friend.author, { ...s.author, size: s.author.size * 1.1 }, { x: cx, y: ty, w: colW, h: mm(12) }, { minSize: 10, maxLines: 2 }) + mm(1.5);
+      if (friend.relation) ty += c.fit(page!, friend.relation, { ...s.label, color: t.accent }, { x: cx, y: ty, w: colW, h: mm(4.5) }, { minSize: 5.5, maxLines: 1 }) + mm(3.5);
+      const st = c.story(blockFlowables(friend), colW);
+      c.flow(page!, st, [{ x: cx, y: ty, w: colW, h: A4.h - BOTTOM - ty }]);
+    });
+    folio(c, s, page!, issue);
+    return;
+  }
+
   let placedHeight = 0;
   friends.forEach((friend, index) => {
     if (col === 0 && placedHeight > 0 && total <= available * 2 && placedHeight + heights[index]! / 2 > total / 2) nextColumn();
@@ -1299,9 +1369,17 @@ function friendFeaturePage(c: Composer, s: Styles, issue: Issue, friend: Friend,
   const noteH = friend.wish ? mm(46) : 0;
   const room = A4.h - BOTTOM - textTop - (noteH ? noteH + mm(6) : 0);
   const set = (k: number): Flowable[] => paragraphs(friend.story).map((p) => ({ text: p, style: { ...s.lede, size: s.lede.size * k } }));
-  const scale = [1.5, 1.35, 1.2, 1.08].find((k) => c.measure(set(k), CONTENT.w) <= room) ?? 0.92;
+  const scales = friend.wish ? [1.5, 1.35, 1.2, 1.08] : [2.1, 1.85, 1.65, 1.5, 1.35, 1.2, 1.08];
+  const scale = scales.find((k) => c.measure(set(k), CONTENT.w) <= room - (friend.wish ? 0 : mm(14))) ?? 0.92;
+  const measured = c.measure(set(scale), CONTENT.w);
+  let storyY = textTop;
+  if (!friend.wish && measured < room * 0.72) {
+    c.line(page, { x: MARGIN, y: textTop }, { x: A4.w - MARGIN, y: textTop }, t.hairline, 0.6);
+    storyY = textTop + (room - measured) * 0.42;
+    c.line(page, { x: MARGIN, y: A4.h - BOTTOM }, { x: A4.w - MARGIN, y: A4.h - BOTTOM }, t.hairline, 0.6);
+  }
   const story = c.story(set(scale), CONTENT.w);
-  c.flow(page, story, [{ x: MARGIN, y: textTop, w: CONTENT.w, h: room }]);
+  c.flow(page, story, [{ x: MARGIN, y: storyY, w: CONTENT.w, h: A4.h - BOTTOM - storyY - (noteH ? noteH + mm(6) : 0) }]);
   if (friend.wish) {
     const w = mm(96);
     const cx = A4.w - MARGIN - w / 2 - mm(2);

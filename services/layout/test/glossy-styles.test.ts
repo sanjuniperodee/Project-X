@@ -248,6 +248,22 @@ describe('Cover Me collage pages', () => {
     for (const value of Object.values(source.answers.favorites!)) expect(text).toContain(String(value).toLowerCase());
   });
 
+  it.each(GLOSSY_STYLES)('composes short «Любимое» (3 short answers) across the full page (%s)', (style) => {
+    const base = withStyle(style);
+    const source: LayoutSource = {
+      ...base,
+      answers: { ...base.answers, favorites: { food: 'Бешбармак', drink: 'Флэт уайт', phrase: 'Поехали!' } },
+    };
+    const doc = build(source);
+    expect(doc.pages).toHaveLength(24);
+    const tastes = page(doc, 'tastes');
+    const text = words(tastes).toLowerCase();
+    for (const value of ['бешбармак', 'флэт уайт', 'поехали']) expect(text).toContain(value);
+    // The lower rows reach near the bottom margin (closing hairline at A4.h - BOTTOM).
+    const maxLineY = Math.max(...tastes.filter((e) => e.type === 'line').map((e) => (e.type === 'line' ? e.to.y : 0)));
+    expect(maxLineY).toBeGreaterThan(mm(265));
+  });
+
   it('uses full-width type for a pair of numbers and keeps both captions', () => {
     const source = withStyle('vogue');
     const facts = [{ value: '17', label: 'стран' }, { value: '1 200 000', label: 'шагов по горам' }];

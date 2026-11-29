@@ -120,8 +120,9 @@ function sleeve(c: Composer, s: Styles, page: Page, box: Box, track: Track, colo
 
 /** Colours of the sleeves: the issue's accent turned around the colour wheel, plus ink and paper. */
 function sleeveColors(s: Styles): string[] {
+  if (luminance(s.t.accent) < 0.15) return ['#e9dfcd', '#f1ece4', '#cbbba6', '#9e8b76', '#6b5d52', '#dfd5c4'];
   const hsl = rgbToHsl(hexToRgb(s.t.accent));
-  return [s.t.accent, '#f1ece4', hslToHex({ h: (hsl.h + 0.08) % 1, s: Math.min(0.75, hsl.s), l: 0.72 }), '#1c1a19', hslToHex({ h: (hsl.h + 0.92) % 1, s: Math.min(0.6, hsl.s), l: 0.42 }), hslToHex({ h: hsl.h, s: 0.2, l: 0.86 })];
+  return [s.t.accent, '#f1ece4', hslToHex({ h: (hsl.h + 0.08) % 1, s: Math.min(0.75, hsl.s), l: 0.72 }), '#2a2725', hslToHex({ h: (hsl.h + 0.92) % 1, s: Math.min(0.6, hsl.s), l: 0.42 }), hslToHex({ h: hsl.h, s: 0.2, l: 0.86 })];
 }
 
 /**
@@ -149,8 +150,9 @@ export function playlistPage(c: Composer, s: Styles, issue: Issue, r: Rubric, tr
   const sub = now!.title ? now!.artist || now!.note || '' : now!.note || '';
   if (sub) c.fit(page, sub, { font: t.fonts.sans, size: 11, leading: 1.2, color: '#bdb5aa' }, { x: tx, y: top + mm(11) + titleH, w: tw, h: mm(6) }, { minSize: 7, maxLines: 1 });
   const barY = top + cover - mm(16);
+  const barFill = luminance(t.accent) < 0.15 ? (luminance(t.dark) > 0.4 ? t.dark : ink) : t.accent;
   c.rect(page, { x: tx, y: barY, w: tw, h: mm(0.9) }, '#3a3632', { radius: mm(0.45) });
-  c.rect(page, { x: tx, y: barY, w: tw * 0.62, h: mm(0.9) }, t.accent === bg ? ink : t.accent, { radius: mm(0.45) });
+  c.rect(page, { x: tx, y: barY, w: tw * 0.62, h: mm(0.9) }, barFill, { radius: mm(0.45) });
   page.elements.push({ type: 'ellipse', cx: tx + tw * 0.62, cy: barY + mm(0.45), rx: mm(1.6), ry: mm(1.6), fill: ink });
   c.fit(page, '2:47', { ...s.label, color: '#9a938a' }, { x: tx, y: barY + mm(3), w: mm(20), h: mm(4) }, { minSize: 5, maxLines: 1 });
   c.fit(page, '4:31', { ...s.label, color: '#9a938a', align: 'right' }, { x: tx + tw - mm(20), y: barY + mm(3), w: mm(20), h: mm(4) }, { minSize: 5, maxLines: 1 });
@@ -207,7 +209,7 @@ export function factsPage(c: Composer, s: Styles, issue: Issue, r: Rubric, facts
   c.fit(page, plural(n, ['факт', 'факта', 'фактов']), { ...s.headline, size: 44 }, { x: wx, y: TOP + mm(4), w: A4.w - MARGIN - wx, h: mm(18) }, { minSize: 22, maxLines: 1 });
   const titled = r.title && !/^\d+\s/.test(r.title) ? r.title : issue.hero;
   c.fit(page, titled, { ...s.deck, size: 16 }, { x: wx, y: TOP + mm(23), w: A4.w - MARGIN - wx, h: mm(14) }, { minSize: 10, maxLines: 2 });
-  const top = TOP + Math.max(numH, mm(40)) + mm(8);
+  const top = TOP + Math.max(numH, mm(42)) + mm(12);
   c.line(page, { x: MARGIN, y: top - mm(4) }, { x: A4.w - MARGIN, y: top - mm(4) }, t.ink, 0.6);
 
   // A portrait in the middle column; the facts down both sides.

@@ -26,23 +26,49 @@ export function tastesCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, i
   if (first && r.deck) y += mm(3) + c.fit(page, r.deck, s.deck, { x: MARGIN, y: y + mm(3), w: CONTENT.w, h: mm(15) }, { minSize: 9, maxLines: 2 });
   y += mm(10);
   if (items.length <= 3) {
-    // A small selection reads as a spread of its own: one central favourite and a pair beneath.
+    // A small selection reads as a composed spread: a full-bleed lead panel and full-height editorial bands beneath.
     const lead = items.find(item => item.label === 'Коронная фраза') ?? items.find(item => item.label === 'Место') ?? longest;
     const pair = items.filter(item => item !== lead);
-    const h = (A4.h - BOTTOM - y) * (pair.length ? 0.62 : 1);
-    c.rect(page, { x: -BLEED, y, w: A4.w + 2 * BLEED, h }, t.dark);
-    c.fit(page, lead.label, { ...s.label, size: 10, color: t.onDark, align: 'center' },
-      { x: MARGIN, y: y + mm(7), w: CONTENT.w, h: mm(6) }, { minSize: 8, maxLines: 1 });
-    c.fit(page, lead.value, { font: t.fonts.displayItalic, size: 94, color: t.onDark, leading: 1.08, align: 'center' },
-      { x: MARGIN, y: y + mm(15), w: CONTENT.w, h: h - mm(24) }, { minSize: 14, maxLines: 7, verticalAlign: 'middle' });
-    y += h + mm(8);
-    pair.forEach((item, i) => {
-      const w = (CONTENT.w - GUTTER * (pair.length - 1)) / pair.length;
-      const x = MARGIN + i * (w + GUTTER);
-      c.fit(page, item.label, s.label, { x, y, w, h: mm(8) }, { minSize: 7, maxLines: 2 });
-      c.fit(page, item.value, { font: t.fonts.display, size: 42, leading: 1.1, color: t.ink },
-        { x, y: y + mm(10), w, h: A4.h - BOTTOM - y - mm(10) }, { minSize: 10, maxLines: 8 });
-    });
+    const totalH = A4.h - BOTTOM - y;
+    const bandBg = t.id === 'noir' ? t.card : t.dark;
+    const bandInk = t.onDark;
+    const bandLabel = t.id === 'noir' ? t.accent : t.onDark;
+    const bandRule = t.id === 'noir' ? t.accent : t.id === 'tender' ? t.darkRule : undefined;
+    const leadRatio = pair.length === 0 ? 1 : pair.length === 1 ? 0.52 : 0.46;
+    const h = totalH * leadRatio;
+    c.rect(page, { x: -BLEED, y, w: A4.w + 2 * BLEED, h }, bandBg);
+    if (bandRule) {
+      c.line(page, { x: -BLEED, y }, { x: A4.w + BLEED, y }, bandRule, 0.6);
+      c.line(page, { x: -BLEED, y: y + h }, { x: A4.w + BLEED, y: y + h }, bandRule, 0.6);
+    }
+    c.fit(page, lead.label, { ...s.label, size: 9.5, color: bandLabel, align: 'center' },
+      { x: MARGIN, y: y + mm(8), w: CONTENT.w, h: mm(5.5) }, { minSize: 7.5, maxLines: 1 });
+    c.line(page, { x: A4.w / 2 - mm(8), y: y + mm(15) }, { x: A4.w / 2 + mm(8), y: y + mm(15) }, bandLabel, 0.5);
+    c.fit(page, lead.value, { font: t.fonts.displayItalic, size: 92, color: bandInk, leading: 1.06, align: 'center' },
+      { x: MARGIN, y: y + mm(18), w: CONTENT.w, h: h - mm(26) }, { minSize: 14, maxLines: 6, verticalAlign: 'middle' });
+    y += h;
+    if (pair.length === 1) {
+      const item = pair[0]!;
+      const rem = A4.h - BOTTOM - y;
+      c.fit(page, item.label, { ...s.label, size: 9.5, color: t.id === 'noir' ? t.accent : t.muted, align: 'center' },
+        { x: MARGIN, y: y + mm(10), w: CONTENT.w, h: mm(5.5) }, { minSize: 7.5, maxLines: 1 });
+      c.line(page, { x: A4.w / 2 - mm(8), y: y + mm(17) }, { x: A4.w / 2 + mm(8), y: y + mm(17) }, t.hairline, 0.6);
+      c.fit(page, item.value, { font: t.fonts.display, size: 78, leading: 1.06, color: t.ink, align: 'center' },
+        { x: MARGIN, y: y + mm(20), w: CONTENT.w, h: rem - mm(28) }, { minSize: 14, maxLines: 5, verticalAlign: 'middle' });
+      c.line(page, { x: MARGIN, y: A4.h - BOTTOM }, { x: A4.w - MARGIN, y: A4.h - BOTTOM }, t.hairline, 0.6);
+    } else if (pair.length > 1) {
+      const rowH = (A4.h - BOTTOM - y) / pair.length;
+      const labelW = CONTENT.w * 0.24;
+      pair.forEach((item, i) => {
+        const row = y + i * rowH;
+        if (i > 0) c.line(page, { x: MARGIN, y: row }, { x: A4.w - MARGIN, y: row }, t.hairline, 0.6);
+        c.fit(page, item.label, { ...s.label, size: 9.5, color: t.id === 'noir' ? t.accent : t.ink },
+          { x: MARGIN, y: row + mm(4), w: labelW, h: rowH - mm(8) }, { minSize: 7.5, maxLines: 2, verticalAlign: 'middle' });
+        c.fit(page, item.value, { font: t.fonts.display, size: 58, leading: 1.06, color: t.ink },
+          { x: MARGIN + labelW + GUTTER, y: row + mm(4), w: CONTENT.w - labelW - GUTTER, h: rowH - mm(8) }, { minSize: 12, maxLines: 4, verticalAlign: 'middle' });
+      });
+      c.line(page, { x: MARGIN, y: A4.h - BOTTOM }, { x: A4.w - MARGIN, y: A4.h - BOTTOM }, t.hairline, 0.6);
+    }
     folio(c, s, page, issue);
     return;
   }
@@ -138,7 +164,8 @@ export function numbersCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, 
 export function wordsCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, words: Array<{ word: string; author: string }>, photo: PhotoRef | undefined) {
   const t = s.t;
   const page = c.addPage('words', A4, t.accent);
-  const second = t.cover === 'tabloid' ? t.soft : t.cover === 'noir' ? t.paper : t.ink;
+  const darkBg = luminance(t.accent) < 0.15;
+  const second = t.cover === 'tabloid' ? t.soft : t.cover === 'noir' ? t.paper : darkBg ? t.dark : t.ink;
   const used = lockup(c, s, page, 'Одним', 'словом', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { color: t.onAccent, scriptColor: second, maxSize: 96 });
   const sub = subtitle(c, s, page, `Друзья описали ${issue.name.acc} — каждому дали одно слово`, TOP + used + mm(1), t.onAccent);
   const top = TOP + used + sub + mm(10);
@@ -147,7 +174,7 @@ export function wordsCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, wo
     const fw = A4.w * 0.46;
     figure(c, s, page, photo, { x: (A4.w - fw) / 2, y: top + mm(26), w: fw, h: A4.h + BLEED - top - mm(26) + (hasFigure(photo) ? 0 : -BLEED - BOTTOM - mm(6)) });
   }
-  const fills = [t.decor.print, '#1c1a19', t.soft].filter((v, i, a) => a.indexOf(v) === i);
+  const fills = (darkBg ? [t.decor.print, t.dark, t.soft] : [t.decor.print, '#1c1a19', t.soft]).filter((v, i, a) => a.indexOf(v) === i);
   const random = rng(`${issue.hero}:words`);
   const left = Math.ceil(list.length / 2);
   const rows = Math.max(left, list.length - left);
