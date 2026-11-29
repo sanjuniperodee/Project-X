@@ -1,7 +1,7 @@
 import { hexToRgb, hslToHex, luminance, rgbToHsl } from '../domain/color';
 import { A4, BLEED, mm, type Box, type Page, type PhotoRef } from '../domain/document';
 import { figure, tilt, verticalType } from './glossy-decor';
-import { BOTTOM, CONTENT, folio, GUTTER, kicker, MARGIN, plural, TOP, type Issue, type Styles } from './glossy-kit';
+import { BOTTOM, CONTENT, folio, GUTTER, MARGIN, palette, photoCaption, plural, rubricHeader, rule, TOP, type Issue, type Styles, type Surface } from './glossy-kit';
 import type { Composer } from './template';
 
 /**
@@ -23,24 +23,26 @@ export function listItems(text: string): string[] {
     .map((x) => x.charAt(0).toLocaleUpperCase('ru-RU') + x.slice(1));
 }
 
-/** Kicker, headline and deck at the top of a feature page. Returns the y where the content starts. */
-function head(c: Composer, s: Styles, page: Page, label: string, r: Rubric, color?: string, width = CONTENT.w): number {
-  kicker(c, s, page, label, { x: MARGIN, y: TOP, w: width, h: mm(5) }, color);
-  const used = c.fit(page, r.title, { ...s.headline, ...(color ? { color } : {}) }, { x: MARGIN, y: TOP + mm(8), w: width, h: mm(40) }, { minSize: 26, maxLines: 2 });
-  const deckUsed = r.deck ? c.fit(page, r.deck, { ...s.deck, ...(color ? { color } : {}) }, { x: MARGIN, y: TOP + mm(11) + used, w: width * 0.85, h: mm(14) }, { minSize: 10, maxLines: 2 }) : 0;
-  return TOP + mm(20) + used + deckUsed;
-}
-
 // ---------- What is in the bag ----------
 
 /**
  * «Что в сумке»: a bag drawn in one line in the middle of the page, the things from the hero's answer around it,
  * numbered, each with a hairline running to the bag — the «Inside her bag» page of fashion magazines.
  */
-export function bagPage(c: Composer, s: Styles, issue: Issue, r: Rubric, items: string[]) {
+export function bagPage(c: Composer, s: Styles, issue: Issue, r: Rubric, items: string[], surface: Surface = 'tint') {
   const t = s.t;
-  const page = c.addPage('bag', A4, t.soft);
-  const top = head(c, s, page, `${issue.name.kind === 'he' ? 'Что в карманах' : 'Что в сумке'} · ${issue.hero}`, r);
+  const p = palette(t, surface);
+  const page = c.addPage('bag', A4, p.bg);
+  const top = rubricHeader(c, s, page, {
+    kicker: `${issue.name.kind === 'he' ? 'Что в карманах' : 'Что в сумке'} · ${issue.hero}`,
+    title: r.title,
+    deck: r.deck,
+    surface,
+    size: 48,
+    minSize: 24,
+    maxLines: 2,
+    gapAfter: mm(8),
+  });
   const list = items.slice(0, 8);
 
   // The bag: a tote in one line, the issue's colour as a flat fill.
@@ -54,8 +56,8 @@ export function bagPage(c: Composer, s: Styles, issue: Issue, r: Rubric, items: 
   const body = `M${f(bx + mm(6))} ${f(by)} L${f(bx + bw - mm(6))} ${f(by)} L${f(bx + bw)} ${f(by + bh)} L${f(bx)} ${f(by + bh)} Z`;
   page.elements.push({ type: 'path', d: body, fill: t.accent });
   const handle = `M${f(cx - mm(18))} ${f(by)} C${f(cx - mm(18))} ${f(by - mm(26))} ${f(cx + mm(18))} ${f(by - mm(26))} ${f(cx + mm(18))} ${f(by)}`;
-  page.elements.push({ type: 'path', d: handle, stroke: { color: t.ink, width: 2.2 } });
-  c.line(page, { x: bx + mm(4), y: by + mm(9) }, { x: bx + bw - mm(4), y: by + mm(9) }, t.onAccent, 0.6);
+  page.elements.push({ type: 'path', d: handle, stroke: { color: p.ink, width: 2.2 } });
+  rule(c, s, page, bx + mm(4), by + mm(9), bw - mm(8), { color: t.onAccent, thickness: 0.6 });
   c.fit(page, issue.hero, { font: t.fonts.display, size: 26, leading: 1, color: t.onAccent, align: 'center', uppercase: true, tracking: t.headlineTracking }, { x: bx + mm(8), y: by + mm(20), w: bw - mm(16), h: mm(14) }, { minSize: 12, maxLines: 1, verticalAlign: 'middle' });
   if (issue.birthYear) c.fit(page, `EST. ${issue.birthYear}`, { ...s.label, color: t.onAccent, align: 'center' }, { x: bx, y: by + mm(38), w: bw, h: mm(4) }, { minSize: 5, maxLines: 1 });
 
@@ -71,17 +73,17 @@ export function bagPage(c: Composer, s: Styles, issue: Issue, r: Rubric, items: 
     const y = area.y + row * step + step * 0.2 + (right ? step * 0.25 : 0);
     const x = right ? A4.w - MARGIN - colW : MARGIN;
     const align = right ? 'right' : 'left';
-    const num = c.fit(page, String(i + 1).padStart(2, '0'), { font: t.fonts.numeral, size: 34, leading: 1, color: t.accent, align }, { x, y, w: colW, h: mm(13) }, { minSize: 14, maxLines: 1 });
-    const used = c.fit(page, item, { font: t.fonts.serif, size: 22, leading: 1.2, color: t.ink, align }, { x, y: y + num + mm(1.5), w: colW, h: mm(26) }, { minSize: 10, maxLines: 3 });
+    const num = c.fit(page, String(i + 1).padStart(2, '0'), { font: t.fonts.numeral, size: 34, leading: 1, color: p.accent, align }, { x, y, w: colW, h: mm(13) }, { minSize: 14, maxLines: 1 });
+    const used = c.fit(page, item, { font: t.fonts.serif, size: 22, leading: 1.2, color: p.ink, align }, { x, y: y + num + mm(1.5), w: colW, h: mm(26) }, { minSize: 10, maxLines: 3 });
     // The hairline from the text to the edge of the bag.
     const ly = y + num + mm(1.5) + used / 2;
     const tx = right ? x - mm(2) : x + colW + mm(2);
     const ex = right ? Math.min(bx + bw - mm(4), cx + bw * 0.3) : Math.max(bx + mm(4), cx - bw * 0.3);
     const ey = Math.max(by + mm(12), Math.min(by + bh - mm(6), ly));
-    c.line(page, { x: tx, y: ly }, { x: ex, y: ey }, t.ink, 0.5);
-    page.elements.push({ type: 'ellipse', cx: ex, cy: ey, rx: mm(0.9), ry: mm(0.9), fill: t.ink });
+    c.line(page, { x: tx, y: ly }, { x: ex, y: ey }, p.ink, 0.5);
+    page.elements.push({ type: 'ellipse', cx: ex, cy: ey, rx: mm(0.9), ry: mm(0.9), fill: p.ink });
   });
-  folio(c, s, page, issue);
+  folio(c, s, page, issue, undefined, { surface });
 }
 
 // ---------- The playlist ----------
@@ -119,22 +121,46 @@ function sleeve(c: Composer, s: Styles, page: Page, box: Box, track: Track, colo
 }
 
 /** Colours of the sleeves: the issue's accent turned around the colour wheel, plus ink and paper. */
-function sleeveColors(s: Styles): string[] {
-  if (luminance(s.t.accent) < 0.15) return ['#e9dfcd', '#f1ece4', '#cbbba6', '#9e8b76', '#6b5d52', '#dfd5c4'];
+function sleeveColors(s: Styles, excludeBg: string): string[] {
+  // A near-black accent (Нежность's espresso): light, warm sleeves instead of dark ones that would vanish.
+  if (luminance(s.t.accent) < 0.15) return ['#e9dfcd', '#f1ece4', '#cbbba6', '#9e8b76', '#6b5d52', '#dfd5c4'].filter((c) => c.toLowerCase() !== excludeBg.toLowerCase());
   const hsl = rgbToHsl(hexToRgb(s.t.accent));
-  return [s.t.accent, '#f1ece4', hslToHex({ h: (hsl.h + 0.08) % 1, s: Math.min(0.75, hsl.s), l: 0.72 }), '#2a2725', hslToHex({ h: (hsl.h + 0.92) % 1, s: Math.min(0.6, hsl.s), l: 0.42 }), hslToHex({ h: hsl.h, s: 0.2, l: 0.86 })];
+  const raw = [
+    s.t.accent,
+    '#f1ece4',
+    hslToHex({ h: (hsl.h + 0.08) % 1, s: Math.min(0.75, hsl.s), l: 0.72 }),
+    '#1c1a19',
+    hslToHex({ h: (hsl.h + 0.92) % 1, s: Math.min(0.6, hsl.s), l: 0.42 }),
+    hslToHex({ h: hsl.h, s: 0.2, l: 0.86 }),
+  ];
+  return raw.filter((c) => c.toLowerCase() !== excludeBg.toLowerCase());
 }
 
 /**
- * «Что играет в наушниках»: a dark page like a music app. On top «now playing» with the hero's photo as the sleeve,
- * the track, a progress bar and the controls; below, the rest of the playlist as a grid of sleeves set in type.
+ * «Что играет в наушниках»: music player spread on the surface assigned by the rhythm plan.
+ * On top «now playing» with the hero's photo as the sleeve, the track, a progress bar and controls;
+ * below, the rest of the playlist as a grid of sleeves set in type.
  */
-export function playlistPage(c: Composer, s: Styles, issue: Issue, r: Rubric, tracks: Track[], photo: PhotoRef | undefined) {
+export function playlistPage(c: Composer, s: Styles, issue: Issue, r: Rubric, tracks: Track[], photo: PhotoRef | undefined, surface: Surface = 'dark') {
   const t = s.t;
-  const bg = '#121110';
-  const ink = '#f4efe8';
+  const p = palette(t, surface);
+  const bg = p.bg;
+  const ink = p.ink;
+  const subInk = p.isDark ? (t.id === 'tabloid' ? t.soft : '#bdb5aa') : p.muted;
+  const mutedInk = p.isDark ? (t.id === 'tabloid' ? t.soft : '#9a938a') : p.muted;
+  const trackBg = p.isDark ? (t.id === 'tabloid' ? '#8f0400' : '#3a3632') : p.rule;
+  const trackFill = p.accent === bg ? ink : p.accent;
   const page = c.addPage('playlist', A4, bg);
-  const top = head(c, s, page, `Плейлист · ${issue.hero}`, r, ink);
+  const top = rubricHeader(c, s, page, {
+    kicker: `Плейлист · ${issue.hero}`,
+    title: r.title,
+    deck: r.deck,
+    surface,
+    size: 46,
+    minSize: 22,
+    maxLines: 2,
+    gapAfter: mm(8),
+  });
   const [now, ...rest] = tracks;
   const f = (v: number) => v.toFixed(2);
 
@@ -145,17 +171,16 @@ export function playlistPage(c: Composer, s: Styles, issue: Issue, r: Rubric, tr
   else sleeve(c, s, page, coverBox, now!, t.accent);
   const tx = MARGIN + cover + mm(8);
   const tw = A4.w - MARGIN - tx;
-  c.fit(page, 'Сейчас играет', { ...s.label, color: '#9a938a' }, { x: tx, y: top + mm(2), w: tw, h: mm(4) }, { minSize: 5, maxLines: 1 });
+  c.fit(page, 'Сейчас играет', { ...s.label, color: mutedInk }, { x: tx, y: top + mm(2), w: tw, h: mm(4) }, { minSize: 5, maxLines: 1 });
   const titleH = c.fit(page, now!.title || now!.artist, { font: t.fonts.display, size: 30, leading: 1.05, color: ink, uppercase: t.headlineUppercase }, { x: tx, y: top + mm(9), w: tw, h: mm(26) }, { minSize: 14, maxLines: 2 });
   const sub = now!.title ? now!.artist || now!.note || '' : now!.note || '';
-  if (sub) c.fit(page, sub, { font: t.fonts.sans, size: 11, leading: 1.2, color: '#bdb5aa' }, { x: tx, y: top + mm(11) + titleH, w: tw, h: mm(6) }, { minSize: 7, maxLines: 1 });
+  if (sub) c.fit(page, sub, { font: t.fonts.sans, size: 11, leading: 1.2, color: subInk }, { x: tx, y: top + mm(11) + titleH, w: tw, h: mm(6) }, { minSize: 7, maxLines: 1 });
   const barY = top + cover - mm(16);
-  const barFill = luminance(t.accent) < 0.15 ? (luminance(t.dark) > 0.4 ? t.dark : ink) : t.accent;
-  c.rect(page, { x: tx, y: barY, w: tw, h: mm(0.9) }, '#3a3632', { radius: mm(0.45) });
-  c.rect(page, { x: tx, y: barY, w: tw * 0.62, h: mm(0.9) }, barFill, { radius: mm(0.45) });
+  c.rect(page, { x: tx, y: barY, w: tw, h: mm(0.9) }, trackBg, { radius: mm(0.45) });
+  c.rect(page, { x: tx, y: barY, w: tw * 0.62, h: mm(0.9) }, trackFill, { radius: mm(0.45) });
   page.elements.push({ type: 'ellipse', cx: tx + tw * 0.62, cy: barY + mm(0.45), rx: mm(1.6), ry: mm(1.6), fill: ink });
-  c.fit(page, '2:47', { ...s.label, color: '#9a938a' }, { x: tx, y: barY + mm(3), w: mm(20), h: mm(4) }, { minSize: 5, maxLines: 1 });
-  c.fit(page, '4:31', { ...s.label, color: '#9a938a', align: 'right' }, { x: tx + tw - mm(20), y: barY + mm(3), w: mm(20), h: mm(4) }, { minSize: 5, maxLines: 1 });
+  c.fit(page, '2:47', { ...s.label, color: mutedInk }, { x: tx, y: barY + mm(3), w: mm(20), h: mm(4) }, { minSize: 5, maxLines: 1 });
+  c.fit(page, '4:31', { ...s.label, color: mutedInk, align: 'right' }, { x: tx + tw - mm(20), y: barY + mm(3), w: mm(20), h: mm(4) }, { minSize: 5, maxLines: 1 });
   // Controls: previous, pause, next.
   const cy = barY + mm(10);
   const mid = tx + tw / 2;
@@ -169,7 +194,7 @@ export function playlistPage(c: Composer, s: Styles, issue: Issue, r: Rubric, tr
   // The rest of the playlist.
   if (rest.length > 0) {
     const gridTop = top + cover + mm(14);
-    c.fit(page, 'Дальше в очереди', { ...s.label, color: '#9a938a' }, { x: MARGIN, y: gridTop, w: CONTENT.w, h: mm(4) }, { minSize: 5, maxLines: 1 });
+    c.fit(page, 'Дальше в очереди', { ...s.label, color: mutedInk }, { x: MARGIN, y: gridTop, w: CONTENT.w, h: mm(4) }, { minSize: 5, maxLines: 1 });
     const cols = 3;
     const gap = GUTTER;
     const cellW = (CONTENT.w - gap * (cols - 1)) / cols;
@@ -177,17 +202,17 @@ export function playlistPage(c: Composer, s: Styles, issue: Issue, r: Rubric, tr
     const rows = Math.ceil(rest.length / cols);
     const room = A4.h - BOTTOM - mm(4) - (gridTop + mm(8));
     const side = Math.min(cellW, room / rows - caption - mm(3));
-    const colors = sleeveColors(s);
+    const colors = sleeveColors(s, bg);
     rest.slice(0, 6).forEach((track, i) => {
       const x = MARGIN + (i % cols) * (cellW + gap);
       const y = gridTop + mm(8) + Math.floor(i / cols) * (side + caption + mm(3));
       sleeve(c, s, page, { x, y, w: side, h: side }, track, colors[(i + 1) % colors.length]!);
       c.fit(page, track.title || track.artist, { font: t.fonts.sansSemi, size: 9, leading: 1.2, color: ink }, { x, y: y + side + mm(2), w: side, h: mm(5) }, { minSize: 6, maxLines: 1 });
       const line = track.title ? track.artist || track.note || '' : track.note || '';
-      if (line) c.fit(page, line, { font: t.fonts.sans, size: 8, leading: 1.2, color: '#9a938a' }, { x, y: y + side + mm(6.5), w: side, h: mm(4.5) }, { minSize: 5, maxLines: 1 });
+      if (line) c.fit(page, line, { font: t.fonts.sans, size: 8, leading: 1.2, color: mutedInk }, { x, y: y + side + mm(6.5), w: side, h: mm(4.5) }, { minSize: 5, maxLines: 1 });
     });
   }
-  folio(c, s, page, issue, undefined, '#6f6961');
+  folio(c, s, page, issue, undefined, { surface });
 }
 
 // ---------- N facts ----------
@@ -196,21 +221,22 @@ export function playlistPage(c: Composer, s: Styles, issue: Issue, r: Rubric, tr
  * «N фактов о герое»: the number huge, the facts numbered around one portrait — the «11 facts about you» page
  * of the hand-made birthday magazines. The facts are the AI's retellings of single answers (draft.art.facts).
  */
-export function factsPage(c: Composer, s: Styles, issue: Issue, r: Rubric, facts: string[], photo: PhotoRef | undefined) {
+export function factsPage(c: Composer, s: Styles, issue: Issue, r: Rubric, facts: string[], photo: PhotoRef | undefined, surface: Surface = 'paper') {
   const t = s.t;
-  const page = c.addPage('facts', A4, t.paper);
+  const p = palette(t, surface);
+  const page = c.addPage('facts', A4, p.bg);
   const list = facts.slice(0, 12);
   const n = list.length;
-  // The number and the word, as one lockup.
-  const numH = c.fit(page, String(n), { font: t.fonts.numeral, size: 150, leading: 0.85, color: t.accent }, { x: MARGIN, y: TOP - mm(6), w: mm(70), h: mm(52) }, { minSize: 80, maxLines: 1 });
+  // The number and the word, as one editorial header.
+  const numH = c.fit(page, String(n), { font: t.fonts.numeral, size: 150, leading: 0.85, color: p.accent }, { x: MARGIN, y: TOP - mm(6), w: mm(70), h: mm(52) }, { minSize: 80, maxLines: 1 });
   const numLine = page.elements.at(-1);
   const numW = numLine?.type === 'text' ? (numLine.lines[0]?.width ?? mm(40)) : mm(40);
   const wx = MARGIN + numW + mm(5);
-  c.fit(page, plural(n, ['факт', 'факта', 'фактов']), { ...s.headline, size: 44 }, { x: wx, y: TOP + mm(4), w: A4.w - MARGIN - wx, h: mm(18) }, { minSize: 22, maxLines: 1 });
+  c.fit(page, plural(n, ['факт', 'факта', 'фактов']), { ...s.headline, size: 44, color: p.ink }, { x: wx, y: TOP + mm(4), w: A4.w - MARGIN - wx, h: mm(18) }, { minSize: 22, maxLines: 1 });
   const titled = r.title && !/^\d+\s/.test(r.title) ? r.title : issue.hero;
-  c.fit(page, titled, { ...s.deck, size: 16 }, { x: wx, y: TOP + mm(23), w: A4.w - MARGIN - wx, h: mm(14) }, { minSize: 10, maxLines: 2 });
-  const top = TOP + Math.max(numH, mm(42)) + mm(12);
-  c.line(page, { x: MARGIN, y: top - mm(4) }, { x: A4.w - MARGIN, y: top - mm(4) }, t.ink, 0.6);
+  c.fit(page, titled, { ...s.deck, size: 16, color: p.ink }, { x: wx, y: TOP + mm(23), w: A4.w - MARGIN - wx, h: mm(14) }, { minSize: 10, maxLines: 2 });
+  const top = TOP + Math.max(numH, mm(40)) + mm(8);
+  rule(c, s, page, MARGIN, top - mm(4), CONTENT.w, { variant: 'strong', surface });
 
   // A portrait in the middle column; the facts down both sides.
   const photoW = photo ? mm(62) : 0;
@@ -228,21 +254,21 @@ export function factsPage(c: Composer, s: Styles, issue: Issue, r: Rubric, facts
     const row = right ? i - left : i;
     const x = right ? A4.w - MARGIN - colW : MARGIN;
     const y = top + row * step;
-    const num = c.fit(page, String(i + 1).padStart(2, '0'), { font: t.fonts.numeral, size: 18, leading: 1, color: t.accent }, { x, y, w: mm(14), h: mm(8) }, { minSize: 10, maxLines: 1 });
-    c.fit(page, fact, { font: t.fonts.serif, size: 16, leading: 1.25, color: t.ink }, { x, y: y + num + mm(1.5), w: colW, h: step - num - mm(5) }, { minSize: 9, maxLines: 5 });
+    const num = c.fit(page, String(i + 1).padStart(2, '0'), { font: t.fonts.numeral, size: 18, leading: 1, color: p.accent }, { x, y, w: mm(14), h: mm(8) }, { minSize: 10, maxLines: 1 });
+    c.fit(page, fact, { font: t.fonts.serif, size: 16, leading: 1.25, color: p.ink }, { x, y: y + num + mm(1.5), w: colW, h: step - num - mm(5) }, { minSize: 9, maxLines: 5 });
   });
-  folio(c, s, page, issue);
+  folio(c, s, page, issue, undefined, { surface });
 }
 
 // ---------- Photo story ----------
 
 /**
- * A photo booth strip: three or four frames on a strip of paper, standing a little askew on the issue's colour,
- * with «фотобудка» up the other side.
+ * A photo booth strip: three or four frames on a strip of paper, with «фотобудка» up the other side.
  */
-export function photoBoothPage(c: Composer, s: Styles, issue: Issue, page: Page, photos: PhotoRef[]) {
+export function photoBoothPage(c: Composer, s: Styles, issue: Issue, page: Page, photos: PhotoRef[], surface: Surface = 'accent') {
   const t = s.t;
-  c.rect(page, FULL, t.accent);
+  const p = palette(t, surface);
+  c.rect(page, FULL, p.bg);
   const frames = photos.slice(0, 4);
   const stripW = mm(74);
   const pad = mm(4.5);
@@ -258,22 +284,20 @@ export function photoBoothPage(c: Composer, s: Styles, issue: Issue, page: Page,
     frames.forEach((photo, i) => c.image(layer, photo, { x: sx + pad, y: sy + pad + i * (frameH + pad), w: frameW, h: frameH }, { focusY: 0.3 }));
     c.fit(layer, [issue.hero, issue.month].join(' · '), { font: t.fonts.sansSemi, size: 7, leading: 1, color: '#55504a', uppercase: true, tracking: 1.6, align: 'center' }, { x: sx, y: sy + stripH - mm(9), w: stripW, h: mm(4) }, { minSize: 5, maxLines: 1 });
   });
-  const ink = t.onAccent;
-  verticalType(c, page, 'ФОТОБУДКА', { font: t.fonts.display, size: 120, leading: 1, color: ink, tracking: t.headlineTracking }, { x: MARGIN - mm(4), y: TOP, w: mm(46), h: A4.h - TOP - BOTTOM }, 40);
-  folio(c, s, page, issue, undefined, ink);
+  verticalType(c, page, 'ФОТОБУДКА', { font: t.fonts.display, size: 120, leading: 1, color: p.ink, tracking: t.headlineTracking }, { x: MARGIN - mm(4), y: TOP, w: mm(46), h: A4.h - TOP - BOTTOM }, 40);
+  folio(c, s, page, issue, undefined, { surface });
 }
 
-/** One photo in the middle of a white page with air around it and a caption in small capitals: a pause in the story. */
-export function airyPhotoPage(c: Composer, s: Styles, issue: Issue, page: Page, photo: PhotoRef) {
-  const t = s.t;
+/** One photo in the middle of a calm page with air around it and a caption in small capitals: a pause in the story. */
+export function airyPhotoPage(c: Composer, s: Styles, issue: Issue, page: Page, photo: PhotoRef, surface: Surface = 'paper') {
   const tall = photo.height > photo.width;
   const w = tall ? mm(118) : CONTENT.w - mm(10);
   const h = tall ? Math.min(w * (photo.height / photo.width), mm(170)) : w * Math.min(0.8, photo.height / photo.width);
   const x = (A4.w - w) / 2;
   const y = (A4.h - h) / 2 - mm(8);
   c.image(page, photo, { x, y, w, h }, { focusY: 0.35 });
-  c.fit(page, [issue.hero, issue.month].filter(Boolean).join('  ·  '), { ...s.label, color: t.muted }, { x, y: y + h + mm(4), w, h: mm(4) }, { minSize: 5, maxLines: 1 });
-  folio(c, s, page, issue);
+  photoCaption(c, s, page, [issue.hero, issue.month].filter(Boolean).join('  ·  '), { x, y: y + h + mm(4), w, h: mm(4) }, { surface, credit: true });
+  folio(c, s, page, issue, undefined, { surface });
 }
 
 /**

@@ -7,7 +7,7 @@ import type { Flowable, FontMetrics, Story } from '../domain/text';
 import { backCover, coverPage, type CoverLine } from './glossy-covers';
 import { numbersCollage, tastesCollage, wordsCollage } from './glossy-collage';
 import { puzzlePage, puzzleWords, quizPage, quizQuestions } from './glossy-games';
-import { hasFigure, lockup, motif, print, printHeight, rng, scriptWord, sprinkle, sticker, tape, tilt, verticalType } from './glossy-decor';
+import { hasFigure, print, printHeight, rng, scriptWord, tilt, verticalType } from './glossy-decor';
 import { airyPhotoPage, bagPage, bigWord, factsPage, listItems, photoBoothPage, playlist, playlistPage } from './glossy-features';
 import { albumPage, blitzPage, heroLetterPages, peoplePages, placesPages, posterPage, spreadPages, type Person, type Place, type Poster } from './glossy-extras';
 import {
@@ -20,16 +20,22 @@ import {
   GUTTER,
   kicker,
   MARGIN,
+  palette,
+  photoCaption,
   plural,
+  pullQuote as renderPullQuote,
   rubric,
+  rubricHeader,
+  rule,
   shade,
   styles,
   TOP,
   type Issue,
   type Styles,
+  type Surface,
 } from './glossy-kit';
 import { arrangement, BLITZ_FIELDS, DROP_ORDER, materialHints, RUBRIC_NAMES, SILENT_DROPS, type Arrangement, type Plan, type RubricId } from './glossy-plan';
-import { themeFor } from './glossy-themes';
+import { themeFor, type GlossyTheme } from './glossy-themes';
 import {
   columns,
   Composer,
@@ -226,6 +232,126 @@ interface Built {
   rendered: Array<RubricId | 'album'>;
 }
 
+// ---------- Rhythm plan ----------
+
+export type Loudness = 'quiet' | 'medium' | 'loud';
+export type Density = 'dense' | 'airy';
+
+export interface RhythmSlot {
+  kind: string;
+  surface: Surface;
+  loudness: Loudness;
+  density: Density;
+  device: string;
+}
+
+export interface RhythmRequest {
+  kind: string;
+  /** Preferred surfaces in priority order; the planner chooses the best fit against neighbours and lookahead. */
+  surfaces: Surface[];
+  density: Density;
+  device: string;
+  /** Preferred surface of the immediately following rubric/page, for lookahead. */
+  nextPreferred?: Surface;
+  /** Pin the first surface unconditionally (cover, opening spread, paired spreads). */
+  pin?: boolean;
+}
+
+export interface RhythmPlan {
+  readonly slots: readonly RhythmSlot[];
+  readonly last: RhythmSlot | undefined;
+  next(req: RhythmRequest): RhythmSlot;
+  /** Pick the first visual device from `candidates` that does not repeat the previous page's device. */
+  pickDevice<T extends string>(candidates: readonly T[]): T;
+}
+
+const isLoudSurface = (s: Surface) => s === 'dark' || s === 'accent';
+
+/**
+ * Deterministic page-by-page rhythm planner for one Cover Me issue.
+ * Decides each page's background surface and loudness so that:
+ *  - neighbouring pages differ in background surface (except pinned opening/photo spreads),
+ *  - two dark/accent pages never sit in a row,
+ *  - two pages with the same visual device never sit in a row when an alternative exists,
+ *  - lookahead avoids starving an upcoming signature dark/accent page (e.g. «Одним словом», «Плейлист»).
+ */
+export function createRhythmPlan(): RhythmPlan {
+  const slots: RhythmSlot[] = [];
+  return {
+    slots,
+    get last() {
+      return slots.at(-1);
+    },
+    next(req) {
+      const prev = slots.at(-1);
+      const prev2 = slots.at(-2);
+      let surface = req.surfaces[0]!;
+      if (!req.pin && req.surfaces.length > 1) {
+        let bestScore = Infinity;
+        req.surfaces.forEach((candidate, index) => {
+          let score = index * 5;
+          if (prev) {
+            if (isLoudSurface(prev.surface) && isLoudSurface(candidate)) score += 1000;
+            if (prev.surface === candidate) score += 500;
+          }
+          if (prev2 && isLoudSurface(prev2.surface) && isLoudSurface(candidate)) score += 20;
+          if (req.nextPreferred) {
+            if (isLoudSurface(req.nextPreferred) && isLoudSurface(candidate)) score += 80;
+            else if (req.nextPreferred === candidate) score += 35;
+          }
+          if (score < bestScore) {
+            bestScore = score;
+            surface = candidate;
+          }
+        });
+      }
+      const loudness: Loudness =
+        surface === 'photo' || surface === 'dark' || surface === 'accent'
+          ? 'loud'
+          : surface === 'tint'
+            ? 'medium'
+            : 'quiet';
+      const slot: RhythmSlot = { kind: req.kind, surface, loudness, density: req.density, device: req.device };
+      slots.push(slot);
+      return slot;
+    },
+    pickDevice<T extends string>(candidates: readonly T[]): T {
+      const prevDevice = slots.at(-1)?.device;
+      return candidates.find((d) => d !== prevDevice) ?? candidates[0]!;
+    },
+  };
+}
+
+/** Natural preferred surface of each rubric, used by the rhythm planner for lookahead once `order` is known. */
+function rubricPreferredSurface(
+  id: RubricId,
+  t: GlossyTheme,
+  ctx: { hasOpenerPhoto: boolean; numbersPoster: boolean; hasQuiz: boolean },
+): Surface {
+  switch (id) {
+    case 'dossier':
+    case 'blitz':
+    case 'bag':
+    case 'people':
+    case 'horoscope':
+    case 'rules':
+    case 'letter':
+      return 'tint';
+    case 'interview':
+      return ctx.hasOpenerPhoto ? 'photo' : 'paper';
+    case 'playlist':
+      return 'dark';
+    case 'numbers':
+      return ctx.numbersPoster ? 'dark' : 'paper';
+    case 'games':
+      return ctx.hasQuiz ? 'tint' : 'accent';
+    case 'photos':
+      return 'photo';
+    default:
+      return t.quotes === 'editorial' ? 'paper' : 'paper';
+  }
+}
+
 /** True for drafts made from the answers without a model: the offline generator and the customer's preview. */
 function fromAnswers(input: TemplateInput): boolean {
   return input.draft.generator === 'template' || input.draft.generator === 'preview';
@@ -336,9 +462,35 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
   const candidates = posterCandidates(c, issue, { interview, pull, friends });
   const placed = candidates.slice(0, plan.posters);
   const after = assignPosters(placed, order);
-  let posterIndex = 0;
-  const posters = (id: RubricId) => {
-    for (const poster of after.get(id) ?? []) posterPage(c, s, issue, poster, posterIndex++ % 2 === 0);
+
+  // Rhythm plan: now that `order`, `after` and `plan` are known, every page receives its surface & loudness from here.
+  const rhythm = createRhythmPlan();
+  const backPreferred: Surface = t.quotes === 'editorial' ? 'paper' : 'dark';
+  const rubricLookaheadCtx = {
+    hasOpenerPhoto: owner.length > 1,
+    numbersPoster: facts.length <= 3,
+    hasQuiz: quiz.length >= 4,
+  };
+  const nextPreferredAfter = (index: number): Surface => {
+    const id = order[index];
+    if (id && (after.get(id)?.length ?? 0) > 0) return t.quotes === 'editorial' ? 'dark' : 'accent';
+    const nextId = order[index + 1];
+    if (nextId) return rubricPreferredSurface(nextId, t, rubricLookaheadCtx);
+    return plan.keepsakes > 0 ? 'paper' : backPreferred;
+  };
+  const posterSurfaces: Surface[] = t.quotes === 'editorial' ? ['dark', 'paper', 'accent', 'tint'] : ['accent', 'dark', 'tint', 'paper'];
+  const posters = (id: RubricId, index: number) => {
+    const nextPref = order[index + 1] ? rubricPreferredSurface(order[index + 1]!, t, rubricLookaheadCtx) : backPreferred;
+    for (const poster of after.get(id) ?? []) {
+      const slot = rhythm.next({
+        kind: poster.kind === 'quote' ? 'quote' : 'manifesto',
+        surfaces: posterSurfaces,
+        density: 'airy',
+        device: 'poster',
+        nextPreferred: nextPref,
+      });
+      posterPage(c, s, issue, poster, slot.surface);
+    }
   };
 
   const contents: ContentsEntry[] = [];
@@ -347,128 +499,199 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
   let photo = { min: 0, comfortable: 0, max: 0 };
 
   // 1. Cover
+  rhythm.next({ kind: 'cover', surfaces: [t.cover === 'airy' ? 'paper' : 'photo'], density: 'airy', device: 'cover', pin: true });
   coverPage(c, s, issue, coverPhoto, coverLines(input, c, issue), issue.art?.tagline.trim() || templateTagline(issue, m.text('hero', 'city')));
 
   // 2–3. Contents and letter (contents are filled in at the end, when page numbers are known)
+  rhythm.next({ kind: 'contents', surfaces: ['paper'], density: 'dense', device: 'index', pin: true });
   const contentsPage = c.addPage('contents', A4, t.paper);
   const contentsPhoto = nextPhoto();
   if (contentsPhoto) {
     c.image(contentsPage, contentsPhoto, { x: A4.w * 0.56, y: -BLEED, w: A4.w * 0.44 + BLEED, h: A4.h + 2 * BLEED });
     shade(c, s, contentsPage, A4.h - mm(40), A4.h + BLEED, 0.45, 'up');
-    c.fit(contentsPage, `${hero}. Фото из личного архива`, { ...s.folio, color: t.onPhoto }, { x: A4.w * 0.56 + mm(6), y: A4.h - mm(16), w: A4.w * 0.44 - mm(12), h: mm(4) }, { minSize: 5, maxLines: 1 });
+    photoCaption(c, s, contentsPage, `${hero}. Фото из личного архива`, { x: A4.w * 0.56 + mm(6), y: A4.h - mm(16), w: A4.w * 0.44 - mm(12), h: mm(4) }, { surface: 'photo', credit: true, maxLines: 1 });
   }
-  letterPage(c, s, issue, title, coverPhoto, order);
+  const letterSlot = rhythm.next({ kind: 'letter', surfaces: ['paper'], density: 'airy', device: 'letter', pin: true });
+  letterPage(c, s, issue, title, coverPhoto, order, letterSlot.surface);
 
   const keepsakes = () => {
     if (plan.keepsakes <= 0) return;
     contents.push({ title: 'Пожелания гостей', note: 'Страницы для автографов на празднике', page: c.pages.length + 1 });
     // Signatures and photo frames alternate, so the guest pages read as a section of the party, not as blanks.
     for (let i = 0; i < plan.keepsakes; i++) {
-      if (i % 2 === 1) partyPhotosPage(c, s, issue);
-      else guestBookPage(c, s, issue, i / 2);
+      const nextPref = i === plan.keepsakes - 1 ? (order.at(-1) === 'letter' ? 'tint' : backPreferred) : (i % 2 === 1 ? 'paper' : 'tint');
+      if (i % 2 === 1) {
+        const slot = rhythm.next({ kind: 'wishes', surfaces: ['tint', 'paper'], density: 'airy', device: 'photo-frames', nextPreferred: nextPref });
+        partyPhotosPage(c, s, issue, slot.surface);
+      } else {
+        const slot = rhythm.next({ kind: 'wishes', surfaces: ['paper', 'tint'], density: 'airy', device: 'guest-lines', nextPreferred: nextPref });
+        guestBookPage(c, s, issue, i / 2, slot.surface);
+      }
     }
   };
 
   const render: Record<RubricId, (index: number) => void> = {
-    dossier: () => {
+    dossier: (index) => {
       const r = rubric(issue, 'dossier', { title: issue.hero, deck: '' });
       mark('Досье', r.deck);
-      dossierPage(c, s, issue, r, nextPortrait());
+      const slot = rhythm.next({ kind: 'dossier', surfaces: ['tint', 'paper'], density: 'dense', device: 'split', nextPreferred: nextPreferredAfter(index) });
+      dossierPage(c, s, issue, r, nextPortrait(), slot.surface);
     },
-    interview: () => {
+    interview: (index) => {
       const r = rubric(issue, 'interview', { title: interview!.heading, deck: m.text('interview', 'threeWords') });
       mark('Большое интервью', r.deck || 'История героя номера');
-      interviewPages(c, s, issue, interview!, r, pull, nextPhoto(), nextPhoto, plan.room > 0);
+      interviewPages(c, s, issue, interview!, r, pull, nextPhoto(), nextPhoto, plan.room > 0, rhythm, nextPreferredAfter(index));
     },
-    blitz: () => {
+    blitz: (index) => {
       const r = rubric(issue, 'blitz', { title: `Блиц: ${issue.hero}`, deck: '' });
       mark(r.title, `${blitz.length} ${plural(blitz.length, ['вопрос', 'вопроса', 'вопросов'])} без раздумий`);
-      blitzPage(c, s, issue, r, blitz);
+      const interviewStyle = blitz.length > 3 && blitz.reduce((n, item) => n + item.answer.length, 0) > 44 * blitz.length;
+      const slot = rhythm.next({
+        kind: 'blitz',
+        surfaces: interviewStyle ? ['paper', 'tint'] : ['tint', 'paper'],
+        density: blitz.length <= 3 ? 'airy' : 'dense',
+        device: 'qa-grid',
+        nextPreferred: nextPreferredAfter(index),
+      });
+      blitzPage(c, s, issue, r, blitz, slot.surface);
     },
-    tastes: () => {
+    tastes: (index) => {
       const r = rubric(issue, 'tastes', { title: tastes.slice(0, 3).map((x) => x.value).join(', '), deck: '' });
       mark(r.title, 'Еда, музыка, места и коронная фраза');
       // Room to spare: the tastes over two pages, in larger cells.
       const perPage = plan.room === 2 && tastes.length > 3 ? Math.ceil(tastes.length / 2) : tastes.length;
-      for (let i = 0; i < tastes.length; i += perPage) tastesCollage(c, s, issue, r, tastes.slice(i, i + perPage), i === 0);
+      for (let i = 0; i < tastes.length; i += perPage) {
+        const chunk = tastes.slice(i, i + perPage);
+        const slot = rhythm.next({
+          kind: 'tastes',
+          surfaces: ['paper', 'tint'],
+          density: chunk.length <= 3 ? 'airy' : 'dense',
+          device: 'tastes',
+          nextPreferred: i + perPage < tastes.length ? 'paper' : nextPreferredAfter(index),
+        });
+        tastesCollage(c, s, issue, r, chunk, i === 0, slot.surface);
+      }
     },
-    bag: () => {
+    bag: (index) => {
       const r = rubric(issue, 'bag', { title: issue.name.kind === 'he' ? 'Что в карманах' : 'Что в сумке', deck: '' });
       mark(r.title, `${bag.length} ${plural(bag.length, ['вещь', 'вещи', 'вещей'])}, без которых не выходит из дома`);
-      bagPage(c, s, issue, r, bag);
+      const slot = rhythm.next({ kind: 'bag', surfaces: ['tint', 'paper'], density: 'airy', device: 'diagram', nextPreferred: nextPreferredAfter(index) });
+      bagPage(c, s, issue, r, bag, slot.surface);
     },
-    playlist: () => {
+    playlist: (index) => {
       const r = rubric(issue, 'playlist', { title: 'Что играет в наушниках', deck: '' });
       mark(r.title, tracks.map((x) => x.artist || x.title).slice(0, 3).join(', '));
-      playlistPage(c, s, issue, r, tracks, nextPortrait());
+      const slot = rhythm.next({ kind: 'playlist', surfaces: ['dark', 'tint', 'paper'], density: 'dense', device: 'player', nextPreferred: nextPreferredAfter(index) });
+      playlistPage(c, s, issue, r, tracks, nextPortrait(), slot.surface);
     },
-    facts: () => {
+    facts: (index) => {
       const r = rubric(issue, 'facts', { title: issue.hero, deck: '' });
       mark(`${artFacts.length} ${plural(artFacts.length, ['факт', 'факта', 'фактов'])}`, `${about(issue.name, true)} — из ответов друзей и близких`);
-      factsPage(c, s, issue, r, artFacts, nextPortrait());
+      const slot = rhythm.next({ kind: 'facts', surfaces: ['paper', 'tint'], density: 'dense', device: 'facts-grid', nextPreferred: nextPreferredAfter(index) });
+      factsPage(c, s, issue, r, artFacts, nextPortrait(), slot.surface);
     },
-    timeline: () => {
+    timeline: (index) => {
       const r = rubric(issue, 'timeline', { title: 'Жизнь в датах', deck: `${events[0]!.year} — ${events.at(-1)!.year}` });
       mark(r.title, 'Хронология');
-      timelinePages(c, s, issue, r, events, plan.room > 0);
+      timelinePages(c, s, issue, r, events, plan.room > 0, rhythm, nextPreferredAfter(index));
     },
-    thenNow: () => {
+    thenNow: (index) => {
       const r = rubric(issue, 'thenNow', { title: 'Тогда и сейчас' });
       mark(r.title, 'Из семейного альбома');
-      thenAndNowPage(c, s, issue, r, childhood[0]!, nextPortrait() ?? coverPhoto, m.text('interview', 'childhood'));
+      const album = childhood.filter((p) => !c.isUsed(p)).slice(1, 5);
+      const willAlbum = album.length >= 2 && !dropped.has('album');
+      const slot = rhythm.next({ kind: 'then-now', surfaces: ['paper', 'tint'], density: 'airy', device: 'prints', nextPreferred: willAlbum ? 'tint' : nextPreferredAfter(index) });
+      thenAndNowPage(c, s, issue, r, childhood[0]!, nextPortrait() ?? coverPhoto, m.text('interview', 'childhood'), slot.surface);
       // The other childhood photos get a page of their own instead of going to the photo story.
-      const album = childhood.filter((p) => !c.isUsed(p)).slice(0, 4);
-      if (album.length >= 2 && !dropped.has('album')) {
-        albumPage(c, s, issue, rubric(issue, 'album', { title: 'Семейный альбом', deck: '' }), album);
+      const remainingAlbum = childhood.filter((p) => !c.isUsed(p)).slice(0, 4);
+      if (remainingAlbum.length >= 2 && !dropped.has('album')) {
+        const albumSlot = rhythm.next({ kind: 'album', surfaces: ['tint', 'paper'], density: 'airy', device: 'photo-grid', nextPreferred: nextPreferredAfter(index) });
+        albumPage(c, s, issue, rubric(issue, 'album', { title: 'Семейный альбом', deck: '' }), remainingAlbum, albumSlot.surface);
         rendered.push('album');
       }
     },
-    people: () => {
+    people: (index) => {
       const r = rubric(issue, 'people', { title: 'Близкий круг', deck: people.map((p) => p.name).slice(0, 4).join(', ') });
       mark(r.title, `${people.length} ${plural(people.length, ['человек', 'человека', 'человек'])} рядом с героем`);
-      peoplePages(c, s, issue, r, people, plan.room > 0);
+      const nextPref = nextPreferredAfter(index);
+      peoplePages(c, s, issue, r, people, plan.room > 0, () =>
+        rhythm.next({ kind: 'people', surfaces: ['tint', 'paper'], density: plan.room > 0 ? 'airy' : 'dense', device: 'people-grid', nextPreferred: nextPref }).surface,
+      );
     },
-    places: () => {
+    places: (index) => {
       const r = rubric(issue, 'places', { title: 'Места силы', deck: places.map((p) => p.name).slice(0, 3).join(', ') });
       mark(r.title, places.map((p) => p.name).slice(0, 3).join(', '));
-      placesPages(c, s, issue, r, places, plan.room > 0);
+      const nextPref = nextPreferredAfter(index);
+      placesPages(c, s, issue, r, places, plan.room > 0, () =>
+        rhythm.next({ kind: 'places', surfaces: ['paper', 'tint'], density: 'airy', device: 'places', nextPreferred: nextPref }).surface,
+      );
     },
-    numbers: () => {
+    numbers: (index) => {
       const r = rubric(issue, 'numbers', { title: `${issue.hero} в цифрах` });
       mark(r.title, `${facts.length} ${plural(facts.length, ['факт', 'факта', 'фактов'])} о герое`);
       const perPage = plan.room === 2 ? 2 : 8;
       for (let i = 0; i < facts.length; i += perPage) {
         const chunk = facts.slice(i, i + perPage);
-        numbersCollage(c, s, issue, r, chunk, i === 0 ? nextFigure() : undefined, i === 0);
+        const fig = i === 0 ? nextFigure() : undefined;
+        const isPoster = chunk.length <= 3;
+        const hasPortrait = !isPoster && chunk.length <= 6 && Boolean(fig);
+        const surfaces: Surface[] = isPoster ? ['dark', 'tint', 'paper'] : hasPortrait ? ['paper', 'tint', 'dark'] : ['dark', 'paper', 'tint'];
+        const slot = rhythm.next({
+          kind: 'numbers',
+          surfaces,
+          density: isPoster ? 'airy' : 'dense',
+          device: 'numerals',
+          nextPreferred: i + perPage < facts.length ? 'paper' : nextPreferredAfter(index),
+        });
+        numbersCollage(c, s, issue, r, chunk, fig, i === 0, slot.surface);
       }
     },
-    horoscope: () => {
+    horoscope: (index) => {
       const r = rubric(issue, 'horoscope', { title: sign!.name });
       mark('Гороскоп номера', `${sign!.name}: что звёзды говорят о герое`);
-      horoscopePage(c, s, issue, r, sign!, horoscope);
+      const slot = rhythm.next({ kind: 'horoscope', surfaces: ['tint', 'paper'], density: 'airy', device: 'wheel', nextPreferred: nextPreferredAfter(index) });
+      horoscopePage(c, s, issue, r, sign!, horoscope, slot.surface);
     },
-    rules: () => {
+    rules: (index) => {
       const r = rubric(issue, 'rules', { title: 'Правила жизни', deck: m.text('hero', 'profession') });
       mark(r.title, `${rules.length} ${plural(rules.length, ['правило', 'правила', 'правил'])} героя`);
-      rulesPages(c, s, issue, r, rules, nextPortrait(), plan.room);
+      rulesPages(c, s, issue, r, rules, nextPortrait(), plan.room, rhythm, nextPreferredAfter(index));
     },
-    friends: () => {
+    friends: (index) => {
       const r = rubric(issue, 'friends', { title: 'Говорят друзья' });
       mark(r.title, `${friends.length} ${plural(friends.length, ['история', 'истории', 'историй'])} из первых уст`);
-      if (plan.spacious) friends.forEach((friend, i) => friendFeaturePage(c, s, issue, friend, i));
-      else friendsPages(c, s, issue, r, friends);
       const words = friends.map((f) => ({ word: f.oneWord, author: f.author })).filter((w) => w.word);
-      if (words.length >= 2) wordsCollage(c, s, issue, rubric(issue, 'words', { title: `${issue.hero} одним словом` }), words, nextFigure());
+      const hasWords = words.length >= 2;
+      const afterFriendsPref: Surface = hasWords ? 'accent' : essay ? 'paper' : nextPreferredAfter(index);
+      if (plan.spacious) friends.forEach((friend, i) => friendFeaturePage(c, s, issue, friend, i, rhythm, i === friends.length - 1 ? afterFriendsPref : undefined));
+      else friendsPages(c, s, issue, r, friends, rhythm, afterFriendsPref);
+      if (hasWords) {
+        const wordSlot = rhythm.next({
+          kind: 'words',
+          surfaces: ['accent', 'dark', 'tint', 'paper'],
+          density: 'airy',
+          device: 'word-cloud',
+          nextPreferred: essay ? 'paper' : nextPreferredAfter(index),
+        });
+        wordsCollage(c, s, issue, rubric(issue, 'words', { title: `${issue.hero} одним словом` }), words, nextFigure(), wordSlot.surface);
+      }
       // Friends' essay (AI drafts only)
       if (essay) {
         mark(essay.heading, 'Портрет, собранный из историй друзей');
-        essayPages(c, s, issue, essay, nextPhoto());
+        essayPages(c, s, issue, essay, nextPhoto(), rhythm, nextPreferredAfter(index));
       }
     },
-    games: () => {
+    games: (index) => {
       mark('Игры для гостей', 'Тест и филворд: кто знает героя лучше');
-      if (quiz.length >= 4) quizPage(c, s, issue, quiz);
-      if (hidden.length >= 5) puzzlePage(c, s, issue, hidden);
+      const hasPuzzle = hidden.length >= 5;
+      if (quiz.length >= 4) {
+        const slot = rhythm.next({ kind: 'quiz', surfaces: ['tint', 'paper'], density: 'dense', device: 'quiz-cards', nextPreferred: hasPuzzle ? 'accent' : nextPreferredAfter(index) });
+        quizPage(c, s, issue, quiz, slot.surface);
+      }
+      if (hasPuzzle) {
+        const slot = rhythm.next({ kind: 'puzzle', surfaces: ['accent', 'dark', 'tint', 'paper'], density: 'dense', device: 'word-grid', nextPreferred: nextPreferredAfter(index) });
+        puzzlePage(c, s, issue, hidden, slot.surface);
+      }
     },
     photos: (index) => {
       // Photos the later rubrics still need stay out of the story.
@@ -479,12 +702,15 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
       after.delete('photos');
       const r = rubric(issue, 'photos', { title: 'Лучшие кадры' });
       if (plan.photoPages > 0 && pool.length > 0) mark(r.title, 'Фотосессия');
-      photoStory(c, s, issue, r, pool, plan.photoPages, story, () => posterIndex++ % 2 === 0);
+      photoStory(c, s, issue, r, pool, plan.photoPages, story, rhythm, nextPreferredAfter(index));
     },
-    letter: () => {
+    letter: (index) => {
       const r = rubric(issue, 'letter', { title: 'Письмо герою' });
       mark(r.title, letter.signature ? `От: ${letter.signature}` : 'Несколько слов от того, кто собрал этот номер');
-      heroLetterPages(c, s, issue, r, letter, letterPhoto ?? nextPortrait());
+      const nextPref = nextPreferredAfter(index);
+      heroLetterPages(c, s, issue, r, letter, letterPhoto ?? nextPortrait(), () =>
+        rhythm.next({ kind: 'hero-letter', surfaces: ['tint', 'paper'], density: 'airy', device: 'letter', nextPreferred: nextPref }).surface,
+      );
     },
   };
 
@@ -494,7 +720,7 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
     const before = c.pages.length;
     render[id](index);
     if (c.pages.length > before) rendered.push(id);
-    posters(id);
+    posters(id, index);
   });
   if (order.at(-1) !== 'letter') keepsakes();
   if (order.includes('photos') === false && allPhotos > 0) {
@@ -502,7 +728,13 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
     if (left > 0) c.warn(`Фотосессия убрана из номера: ${left} фото в него не вошли`);
   }
 
-  backCover(c, s, issue, m.text('favorites', 'phrase'), input.draft.cards.at(-1)?.title, input.source.issueUrl);
+  const backSlot = rhythm.next({
+    kind: 'back',
+    surfaces: t.quotes === 'editorial' ? ['paper', 'tint', 'dark'] : ['dark', 'paper', 'tint'],
+    density: 'airy',
+    device: 'back-cover',
+  });
+  backCover(c, s, issue, m.text('favorites', 'phrase'), input.draft.cards.at(-1)?.title, input.source.issueUrl, backSlot.surface);
   fillContents(c, s, contentsPage, issue, contents);
   return {
     composer: c,
@@ -627,38 +859,46 @@ function blitzItems(c: Composer): Array<{ field: string; question: string; answe
 
 // ---------- Rubrics ----------
 
-function letterPage(c: Composer, s: Styles, issue: Issue, title: string, portrait: PhotoRef | undefined, order: RubricId[]) {
+function letterPage(c: Composer, s: Styles, issue: Issue, title: string, portrait: PhotoRef | undefined, order: RubricId[], surface: Surface = 'paper') {
   const t = s.t;
-  const page = c.addPage('letter', A4, t.paper);
-  kicker(c, s, page, 'Письмо редактора', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
-  const headUsed = c.fit(page, title, { ...s.headline, size: 40 }, { x: MARGIN, y: TOP + mm(9), w: mm(150), h: mm(56) }, { minSize: 24, maxLines: 4 });
-  let y = TOP + mm(9) + headUsed + mm(10);
+  const p = palette(t, surface);
+  const page = c.addPage('letter', A4, p.bg);
+  let y = rubricHeader(c, s, page, {
+    kicker: 'Письмо редактора',
+    title,
+    w: mm(150),
+    size: 40,
+    minSize: 24,
+    maxLines: 4,
+    titleMaxH: mm(56),
+    surface,
+    gapAfter: mm(10),
+  });
+  const sy = y;
   const lead = issue.templateDraft || !c.input.draft.lead.trim() ? templateLetter(c, issue, order) : c.input.draft.lead;
   // A short letter is set larger: it should hold the page, not sit in its corner.
   const leadRoom = A4.h - BOTTOM - mm(34) - y - mm(34);
-  const leadScale = [1.6, 1.45, 1.3, 1.15].find((k) => c.measure(paragraphs(lead).map((p) => ({ text: p, style: { ...s.lede, size: s.lede.size * k, leading: 1.45 } })), mm(112)) <= leadRoom) ?? 1.15;
-  const leadStyle: TextStyle = { ...s.lede, size: s.lede.size * leadScale, leading: 1.45 };
-  const leadFlow = withDropCap(c, s, page, paragraphs(lead).map((p) => ({ text: p, style: leadStyle })), { x: MARGIN, y, w: mm(112), h: mm(120) });
+  const leadScale = [1.6, 1.45, 1.3, 1.15].find((k) => c.measure(paragraphs(lead).map((par) => ({ text: par, style: { ...s.lede, size: s.lede.size * k, leading: 1.45 } })), mm(112)) <= leadRoom) ?? 1.15;
+  const leadStyle: TextStyle = { ...s.lede, size: s.lede.size * leadScale, leading: 1.45, color: p.ink };
+  const leadFlow = withDropCap(c, s, page, paragraphs(lead).map((par) => ({ text: par, style: leadStyle })), { x: MARGIN, y, w: mm(112), h: mm(120) });
   const { used } = c.text(page, leadFlow.flowables, leadFlow.frame);
   y = leadFlow.frame.y + used + mm(8);
-  c.fit(page, 'С любовью,', { ...s.deck, size: 13 }, { x: MARGIN, y, w: mm(80), h: mm(7) }, { minSize: 9, maxLines: 1 });
+  c.fit(page, 'С любовью,', { ...s.deck, size: 13, color: p.ink }, { x: MARGIN, y, w: mm(80), h: mm(7) }, { minSize: 9, maxLines: 1 });
+  // Allowed script accent #1 of 2: the editorial signature.
   scriptWord(c, s, page, 'редакция Cover Me', { x: MARGIN, y: y + mm(6), w: mm(100), h: mm(15) }, { angle: -3 });
 
-  // Side column: the hero in a circle.
+  // Side column: the hero portrait print (clean, without tape or sticker).
   const side = { x: MARGIN + mm(122), w: CONTENT.w - mm(122) };
-  const sy = TOP + mm(9) + headUsed + mm(10);
   if (portrait) {
-    // The hero pasted in like an instant print: tape, a caption by hand, the style's sticker on the corner.
     const w = side.w + mm(4);
     const h = printHeight(portrait, w, true, 1.15);
     const cx = side.x + side.w / 2 - mm(1);
-    print(c, s, page, portrait, { cx, cy: sy + h / 2 + mm(3), w, angle: 4, caption: issue.hero, ratio: 1.15, tape: true, focusY: 0.25 });
-    motif(page, s, cx - w / 2 + mm(3), sy + h + mm(3), mm(16), { angle: -16 });
+    print(c, s, page, portrait, { cx, cy: sy + h / 2 + mm(3), w, angle: 2, caption: issue.hero, ratio: 1.15, tape: false, focusY: 0.25 });
   }
   // Impressum at the foot of the page, like a real masthead.
   const credits = c.input.source.contributions.map((x) => x.authorName);
   const impY = A4.h - BOTTOM - mm(34);
-  c.line(page, { x: MARGIN, y: impY }, { x: A4.w - MARGIN, y: impY }, t.ink, 0.8);
+  rule(c, s, page, MARGIN, impY, CONTENT.w, { variant: 'strong', surface });
   const cols = columns({ x: MARGIN, y: impY + mm(5), w: CONTENT.w, h: mm(28) }, 3, GUTTER);
   const blocks: Array<[string, string]> = [
     ['Герой номера', issue.hero],
@@ -666,27 +906,37 @@ function letterPage(c: Composer, s: Styles, issue: Issue, title: string, portrai
     ['Выпуск', [`№ 01, ${issue.month.toLowerCase()}`, issue.occasion].filter(Boolean).join(' · ')],
   ];
   blocks.forEach(([label, value], i) => {
-    c.fit(page, label, s.label, { ...cols[i]!, h: mm(4) }, { minSize: 5, maxLines: 1 });
-    c.fit(page, value, { font: t.fonts.sans, size: 8.5, leading: 1.35, color: t.ink }, { ...cols[i]!, y: cols[i]!.y + mm(5.5), h: mm(22) }, { minSize: 6.5, maxLines: 5 });
+    c.fit(page, label, { ...s.label, color: p.muted }, { ...cols[i]!, h: mm(4) }, { minSize: 5, maxLines: 1 });
+    c.fit(page, value, { font: t.fonts.sans, size: 8.5, leading: 1.35, color: p.ink }, { ...cols[i]!, y: cols[i]!.y + mm(5.5), h: mm(22) }, { minSize: 6.5, maxLines: 5 });
   });
-  folio(c, s, page, issue);
+  folio(c, s, page, issue, undefined, { surface });
 }
 
 function fillContents(c: Composer, s: Styles, page: Page, issue: Issue, entries: ContentsEntry[]) {
   const t = s.t;
   const width = A4.w * 0.56 - MARGIN - mm(8);
-  lockup(c, s, page, 'Внутри', 'этого номера', { x: MARGIN, y: TOP - mm(4), w: width - mm(8), h: mm(34) }, { maxSize: 60 });
+  let y = rubricHeader(c, s, page, {
+    kicker: 'В этом номере',
+    title: 'Содержание',
+    w: width,
+    size: 40,
+    minSize: 22,
+    maxLines: 1,
+    titleMaxH: mm(20),
+    rule: 'short',
+    surface: 'paper',
+    gapAfter: mm(6),
+  });
   const list = entries.slice(0, 14);
-  const step = Math.min(mm(21), (A4.h - BOTTOM - mm(10) - (TOP + mm(40))) / Math.max(1, list.length));
-  let y = TOP + mm(40);
+  const step = Math.min(mm(21), (A4.h - BOTTOM - mm(10) - y) / Math.max(1, list.length));
   for (const entry of list) {
     c.fit(page, String(entry.page).padStart(2, '0'), { font: t.fonts.numeral, size: 28, leading: 1, color: s.kicker.color }, { x: MARGIN, y, w: mm(18), h: mm(11) }, { minSize: 16, maxLines: 1 });
     const used = c.fit(page, entry.title, { font: t.fonts.serifBold, size: 14, leading: 1.1, color: t.ink, uppercase: t.headlineUppercase }, { x: MARGIN + mm(20), y: y + mm(0.5), w: width - mm(20), h: mm(7) }, { minSize: 9, maxLines: 1 });
     c.fit(page, entry.note, { font: t.fonts.sans, size: 8, leading: 1.3, color: t.muted }, { x: MARGIN + mm(20), y: y + used + mm(1.5), w: width - mm(20), h: mm(5) }, { minSize: 6, maxLines: 1 });
-    c.line(page, { x: MARGIN, y: y + step - mm(3) }, { x: MARGIN + width, y: y + step - mm(3) }, t.hairline, 0.5);
+    rule(c, s, page, MARGIN, y + step - mm(3), width, { surface: 'paper', thickness: 0.5 });
     y += step;
   }
-  folio(c, s, page, issue, 2);
+  folio(c, s, page, issue, 2, { surface: 'paper' });
 }
 
 function hasDossier(c: Composer): boolean {
@@ -694,16 +944,17 @@ function hasDossier(c: Composer): boolean {
   return ['birthday', 'profession', 'city'].some((f) => m.text('hero', f)) || Boolean(m.text('interview', 'threeWords'));
 }
 
-function dossierPage(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, portrait: PhotoRef | undefined) {
+function dossierPage(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, portrait: PhotoRef | undefined, surface: Surface = 'tint') {
   const t = s.t;
+  const p = palette(t, surface);
   const m = c.materials;
-  const page = c.addPage('dossier', A4, t.soft);
+  const page = c.addPage('dossier', A4, p.bg);
   let x = MARGIN;
   if (portrait && t.portraitShape === 'circle') {
     // Tender: a large round portrait at the top, the file below it.
     const d = mm(96);
     c.image(page, portrait, { x: (A4.w - d) / 2, y: TOP, w: d, h: d }, { shape: 'circle', focusY: 0.25 });
-    c.rect(page, { x: (A4.w - d) / 2 - mm(3), y: TOP - mm(3), w: d + mm(6), h: d + mm(6) }, undefined, { stroke: { color: t.accent, width: 0.6 }, radius: (d + mm(6)) / 2 });
+    c.rect(page, { x: (A4.w - d) / 2 - mm(3), y: TOP - mm(3), w: d + mm(6), h: d + mm(6) }, undefined, { stroke: { color: p.accent, width: 0.6 }, radius: (d + mm(6)) / 2 });
   } else if (portrait) {
     const split = A4.w * 0.46;
     c.image(page, portrait, { x: -BLEED, y: -BLEED, w: split + BLEED, h: A4.h + 2 * BLEED }, { focusY: 0.25 });
@@ -717,8 +968,20 @@ function dossierPage(c: Composer, s: Styles, issue: Issue, r: { title: string; d
   const round = Boolean(portrait) && t.portraitShape === 'circle';
   const top = round ? TOP + mm(108) : TOP;
   const w = A4.w - x - MARGIN;
-  const used = lockup(c, s, page, 'Досье', r.title, { x, y: top - mm(3), w, h: mm(40) }, { maxSize: round ? 72 : 78, essential: true });
-  let y = top + used + mm(8);
+  let y = rubricHeader(c, s, page, {
+    kicker: 'Досье',
+    title: r.title,
+    deck: r.deck,
+    x,
+    y: top,
+    w,
+    size: round ? 40 : 42,
+    minSize: 22,
+    maxLines: 2,
+    titleMaxH: mm(30),
+    surface,
+    gapAfter: mm(8),
+  });
 
   const birthday = m.text('hero', 'birthday');
   const rows: Array<[string, string]> = [
@@ -743,13 +1006,13 @@ function dossierPage(c: Composer, s: Styles, issue: Issue, r: { title: string; d
     const cx = x + col * (colW + GUTTER);
     const rowY = round ? startY + Math.floor(i / 2) * mm(19) : roomy ? startY + i * step : y;
     if (rowY > A4.h - BOTTOM - mm(14)) return;
-    c.line(page, { x: cx, y: rowY }, { x: cx + colW, y: rowY }, t.accent, 0.6);
-    c.fit(page, label, s.label, { x: cx, y: rowY + mm(3), w: colW, h: mm(4) }, { minSize: 5, maxLines: 1 });
-    const h = c.fit(page, value, roomy ? { ...s.value, size: s.value.size * 1.3 } : s.value, { x: cx, y: rowY + mm(8), w: colW, h: round ? mm(10) : roomy ? step - mm(11) : mm(20) }, { minSize: 9, maxLines: round ? 1 : 3 });
+    rule(c, s, page, cx, rowY, colW, { variant: 'accent', surface, thickness: 0.6 });
+    c.fit(page, label, { ...s.label, color: p.muted }, { x: cx, y: rowY + mm(3), w: colW, h: mm(4) }, { minSize: 5, maxLines: 1 });
+    const h = c.fit(page, value, { ...(roomy ? { ...s.value, size: s.value.size * 1.3 } : s.value), color: p.ink }, { x: cx, y: rowY + mm(8), w: colW, h: round ? mm(10) : roomy ? step - mm(11) : mm(20) }, { minSize: 9, maxLines: round ? 1 : 3 });
     if (!round) y += h + mm(12);
   });
   const folioOnPhoto = Boolean(portrait) && !round && c.pages.length % 2 === 0;
-  folio(c, s, page, issue, undefined, folioOnPhoto ? t.onPhoto : t.muted);
+  folio(c, s, page, issue, undefined, folioOnPhoto ? { surface, color: t.onPhoto } : { surface });
 }
 
 function interviewSection(input: TemplateInput): { heading: string; body: string } | undefined {
@@ -781,37 +1044,47 @@ function interviewPages(
   opener: PhotoRef | undefined,
   spare: () => PhotoRef | undefined,
   room: boolean,
+  rhythm: RhythmPlan,
+  nextPreferred: Surface,
 ) {
   const t = s.t;
   // Opener: full-bleed photo with the headline set over it.
   if (opener) {
+    rhythm.next({ kind: 'article', surfaces: ['photo'], density: 'airy', device: 'photo-opener', pin: true });
     const page = c.addPage('article', A4, t.shadow);
     c.image(page, opener, FULL_BLEED);
     shade(c, s, page, A4.h - mm(130), A4.h + BLEED, 0.7, 'up');
-    kicker(c, s, page, 'Большое интервью', { x: MARGIN, y: A4.h - mm(96), w: CONTENT.w, h: mm(5) }, t.kicker === 'bar' ? undefined : t.onPhoto);
+    kicker(c, s, page, 'Большое интервью', { x: MARGIN, y: A4.h - mm(96), w: CONTENT.w, h: mm(5) }, { surface: 'photo' });
     const used = c.fit(page, issue.hero, { ...s.headline, size: 118, color: t.onPhoto, uppercase: true }, { x: MARGIN, y: A4.h - mm(88), w: CONTENT.w, h: mm(44) }, { minSize: 44, maxLines: 1 });
+    // Allowed script accent #2 of 2: the cover-story deck on the interview opener.
     if (r.deck) scriptWord(c, s, page, r.deck, { x: MARGIN + mm(6), y: A4.h - mm(86) + used * 0.72, w: CONTENT.w - mm(12), h: mm(22) }, { angle: -3, color: t.onPhoto, size: 40 });
   }
 
-  // Text pages: lede, Q&A or prose in two columns, a pull quote in the second column.
-  // With room to spare the interview is set larger: easier to read, and it fills its pages honestly.
+  // Text pages: lede, Q&A or prose in two columns, a shared pullQuote component.
   const flowables = articleFlowables(section, s, issue.templateDraft, room ? 1.15 : 1);
   const colW = (CONTENT.w - GUTTER) / 2;
-  const rule = t.dropCap ? 0.8 : 2;
-  // Created on the first text page, once the drop cap (if the style has one) knows its frame.
   let story: Story | undefined;
   let capUsed = 0;
   let first = true;
   while (!story?.done) {
-    const page = c.addPage('article', A4, t.paper);
+    const slot = rhythm.next({ kind: 'article', surfaces: ['paper', 'tint'], density: 'dense', device: 'columns', nextPreferred });
+    const surface = slot.surface;
+    const p = palette(t, surface);
+    const page = c.addPage('article', A4, p.bg);
     let top = TOP;
     if (first) {
-      kicker(c, s, page, 'Большое интервью', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
-      const used = c.fit(page, opener ? r.title : issue.hero, { ...s.headline, size: 40 }, { x: MARGIN, y: TOP + mm(8), w: CONTENT.w, h: mm(30) }, { minSize: 22, maxLines: 2 });
-      c.rect(page, { x: MARGIN, y: TOP + mm(11) + used, w: mm(24), h: rule }, t.accent);
-      // Credits under the headline, as in a magazine feature.
-      c.fit(page, `Текст: редакция Cover Me   ·   Фото: из личного архива ${issue.name.gen}`, { ...s.label, size: 6.5 }, { x: MARGIN + mm(30), y: TOP + mm(9.8) + used, w: CONTENT.w - mm(30), h: mm(4) }, { minSize: 5, maxLines: 1 });
-      top = TOP + mm(18) + used;
+      top = rubricHeader(c, s, page, {
+        kicker: 'Большое интервью',
+        title: opener ? r.title : issue.hero,
+        size: 40,
+        minSize: 22,
+        maxLines: 2,
+        titleMaxH: mm(30),
+        rule: 'short',
+        credit: `Текст: редакция Cover Me   ·   Фото: из личного архива ${issue.name.gen}`,
+        surface,
+        gapAfter: mm(8),
+      });
     }
     let [left, right] = columns({ x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top }, 2, GUTTER) as [Box, Box];
     if (!story) {
@@ -840,10 +1113,15 @@ function interviewPages(
       c.flow(page, story, [{ ...left, h: colH - capUsed }, { ...right, h: colH }]);
       if (pullText) {
         const qy = top + colH + mm(8);
-        c.rect(page, { x: MARGIN, y: qy, w: mm(24), h: rule }, t.accent);
-        c.fit(page, `«${pullText}»`, { ...s.pull, size: s.pull.size * 1.35, leading: 1.18, uppercase: t.cover === 'tabloid' }, { x: MARGIN, y: qy + mm(5), w: CONTENT.w * 0.85, h: A4.h - BOTTOM - qy - mm(5) }, { minSize: 12, maxLines: 4 });
+        renderPullQuote(c, s, page, pullText, { x: MARGIN, y: qy, w: CONTENT.w * 0.85, h: A4.h - BOTTOM - qy }, {
+          surface,
+          rule: 'bar',
+          size: s.pull.size * 1.35,
+          minSize: 12,
+          maxLines: 4,
+        });
       }
-      folio(c, s, page, issue);
+      folio(c, s, page, issue, undefined, { surface });
       first = false;
       continue;
     }
@@ -852,11 +1130,16 @@ function interviewPages(
       const quoteH = mm(52);
       frames[1] = { ...right, h: right.h - quoteH - mm(4) };
       const qy = right.y + right.h - quoteH;
-      c.rect(page, { x: right.x, y: qy, w: right.w, h: rule }, t.accent);
-      c.fit(page, `«${pullText}»`, { ...s.pull, size: s.pull.size * 1.2, leading: 1.18, uppercase: t.cover === 'tabloid' }, { x: right.x, y: qy + mm(5), w: right.w, h: quoteH - mm(6) }, { minSize: 14, maxLines: 5 });
+      renderPullQuote(c, s, page, pullText, { x: right.x, y: qy, w: right.w, h: quoteH }, {
+        surface,
+        rule: 'full',
+        size: s.pull.size * 1.2,
+        minSize: 14,
+        maxLines: 5,
+      });
     }
     c.flow(page, story, frames);
-    folio(c, s, page, issue);
+    folio(c, s, page, issue, undefined, { surface });
     first = false;
   }
 }
@@ -925,22 +1208,40 @@ function timeline(c: Composer): Array<{ year: string; title: string; photo?: Pho
     .sort((a, b) => yearOf(a.year) - yearOf(b.year));
 }
 
-function timelinePages(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, events: Array<{ year: string; title: string; photo?: PhotoRef }>, room: boolean) {
+function timelinePages(
+  c: Composer,
+  s: Styles,
+  issue: Issue,
+  r: { title: string; deck: string },
+  events: Array<{ year: string; title: string; photo?: PhotoRef }>,
+  room: boolean,
+  rhythm: RhythmPlan,
+  nextPreferred: Surface,
+) {
   const t = s.t;
   // Room: taller rows and larger photos of the time.
   const photoRow = room ? mm(62) : mm(44);
   const textRow = room ? mm(32) : mm(24);
   const rowOf = (event: { photo?: PhotoRef }) => (event.photo ? photoRow : textRow);
   const open = (first: boolean) => {
-    const page = c.addPage('timeline', A4, t.paper);
-    let top = TOP;
-    if (first) {
-      kicker(c, s, page, 'Хронология', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
-      const used = c.fit(page, r.title, s.headline, { x: MARGIN, y: TOP + mm(8), w: CONTENT.w, h: mm(40) }, { minSize: 26, maxLines: 2 });
-      const deckUsed = c.fit(page, r.deck, s.deck, { x: MARGIN, y: TOP + mm(11) + used, w: CONTENT.w, h: mm(10) }, { minSize: 10, maxLines: 1 });
-      top = TOP + mm(22) + used + deckUsed;
-    }
-    return { page, y: top + mm(2) };
+    const surface = rhythm.next({ kind: 'timeline', surfaces: ['paper', 'tint'], density: 'dense', device: 'timeline', nextPreferred }).surface;
+    const p = palette(t, surface);
+    const page = c.addPage('timeline', A4, p.bg);
+    const top = first
+      ? rubricHeader(c, s, page, {
+          kicker: 'Хронология',
+          title: r.title,
+          deck: r.deck,
+          surface,
+          size: 54,
+          minSize: 26,
+          maxLines: 2,
+          titleMaxH: mm(40),
+          deckMaxLines: 1,
+          gapAfter: mm(10),
+        })
+      : TOP + mm(2);
+    return { page, y: top, surface, p };
   };
 
   // Events split evenly over the pages they need (no lone event on a last page), rows spaced to fill each page.
@@ -970,7 +1271,7 @@ function timelinePages(c: Composer, s: Styles, issue: Issue, r: { title: string;
 
   pages.forEach((group, index) => {
     if (index > 0) current = open(false);
-    const { page } = current;
+    const { page, surface, p } = current;
     const pictures = group.filter(event => event.photo);
     let y = current.y;
     let x = MARGIN, w = CONTENT.w;
@@ -980,7 +1281,7 @@ function timelinePages(c: Composer, s: Styles, issue: Issue, r: { title: string;
       const pw = CONTENT.w * 0.42;
       const ph = Math.min(capOf(index) - mm(13), pw * 1.6);
       c.image(page, event.photo!, { x, y, w: pw, h: ph });
-      c.fit(page, event.year, s.label, { x, y: y + ph + mm(2), w: pw, h: mm(7) }, { minSize: 6, maxLines: 2 });
+      photoCaption(c, s, page, event.year, { x, y: y + ph + mm(2), w: pw, h: mm(7) }, { surface, maxLines: 2 });
       x += pw + GUTTER;
       w -= pw + GUTTER;
     } else if (pictures.length > 1) {
@@ -990,7 +1291,7 @@ function timelinePages(c: Composer, s: Styles, issue: Issue, r: { title: string;
       pictures.forEach((event, i) => {
         const px = x + i * (pw + gap);
         c.image(page, event.photo!, { x: px, y, w: pw, h: ph });
-        c.fit(page, event.year, s.label, { x: px, y: y + mm(2) + ph, w: pw, h: mm(6) }, { minSize: 6, maxLines: 1 });
+        photoCaption(c, s, page, event.year, { x: px, y: y + mm(2) + ph, w: pw, h: mm(6) }, { surface, maxLines: 1 });
       });
       y += ph + mm(11);
     }
@@ -998,106 +1299,137 @@ function timelinePages(c: Composer, s: Styles, issue: Issue, r: { title: string;
     const side = pictures.length !== 1;
     const dateW = side ? w * (sparse ? 0.44 : 0.25) : w;
     const copyW = side ? w - dateW - GUTTER : w;
-    const copyStyle = { font: t.fonts.serif, size: sparse ? 27 : 19, leading: 1.15, color: t.ink };
+    const copyStyle = { font: t.fonts.serif, size: sparse ? 27 : 19, leading: 1.15, color: p.ink };
     const weights = group.map(event => mm(side ? 12 : 19) + c.measure([{ text: event.title, style: copyStyle }], copyW));
     const totalWeight = weights.reduce((sum, v) => sum + v, 0);
     const space = A4.h - BOTTOM - y;
     group.forEach((event, i) => {
       const h = space * weights[i]! / totalWeight;
-      c.line(page, { x, y }, { x: x + w, y }, t.hairline);
-      const dateH = c.fit(page, event.year, { font: t.fonts.numeral, size: sparse ? 88 : side ? 39 : 31, leading: 1.04, color: t.accent },
+      rule(c, s, page, x, y, w, { surface });
+      const dateH = c.fit(page, event.year, { font: t.fonts.numeral, size: sparse ? 88 : side ? 39 : 31, leading: 1.04, color: p.accent },
         { x, y: y + mm(3), w: dateW, h: side ? h - mm(6) : h * 0.35 }, { minSize: 9, maxLines: 2 });
       const textY = y + (side ? mm(3) : dateH + mm(5));
       c.fit(page, event.title, copyStyle, { x: side ? x + dateW + GUTTER : x, y: textY, w: copyW, h: y + h - textY - mm(2) },
         { minSize: 8, maxLines: 14 });
       y += h;
     });
-    folio(c, s, page, issue);
+    folio(c, s, page, issue, undefined, { surface });
   });
 }
 
 /** A zodiac wheel with the hero's sign and the AI's playful forecast. */
-function horoscopePage(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, sign: { name: string; dates: string; index: number }, text: string) {
+function horoscopePage(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, sign: { name: string; dates: string; index: number }, text: string, surface: Surface = 'tint') {
   const t = s.t;
-  const page = c.addPage('horoscope', A4, t.panel);
-  kicker(c, s, page, 'Гороскоп номера', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
+  const p = palette(t, surface);
+  const page = c.addPage('horoscope', A4, p.bg);
+  kicker(c, s, page, 'Гороскоп номера', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) }, { surface });
   // The wheel: twelve segments, the hero's highlighted.
   const cx = A4.w / 2;
   const cy = TOP + mm(66);
   const outer = mm(52);
   const inner = mm(36);
-  page.elements.push({ type: 'ellipse', cx, cy, rx: outer, ry: outer, stroke: { color: t.ink, width: 0.8 } });
-  page.elements.push({ type: 'ellipse', cx, cy, rx: inner, ry: inner, stroke: { color: t.ink, width: 0.5 } });
+  page.elements.push({ type: 'ellipse', cx, cy, rx: outer, ry: outer, stroke: { color: p.ink, width: 0.8 } });
+  page.elements.push({ type: 'ellipse', cx, cy, rx: inner, ry: inner, stroke: { color: p.ink, width: 0.5 } });
   for (let i = 0; i < 12; i++) {
     const a = (Math.PI * 2 * i) / 12 - Math.PI / 2;
     const a2 = (Math.PI * 2 * (i + 1)) / 12 - Math.PI / 2;
     if (i === sign.index) {
       const pt = (rad: number, ang: number) => `${(cx + rad * Math.cos(ang)).toFixed(2)} ${(cy + rad * Math.sin(ang)).toFixed(2)}`;
-      page.elements.push({ type: 'path', d: `M${pt(inner, a)} L${pt(outer, a)} A${outer} ${outer} 0 0 1 ${pt(outer, a2)} L${pt(inner, a2)} A${inner} ${inner} 0 0 0 ${pt(inner, a)} Z`, fill: t.accent });
+      page.elements.push({ type: 'path', d: `M${pt(inner, a)} L${pt(outer, a)} A${outer} ${outer} 0 0 1 ${pt(outer, a2)} L${pt(inner, a2)} A${inner} ${inner} 0 0 0 ${pt(inner, a)} Z`, fill: p.accent });
     }
-    page.elements.push({ type: 'line', from: { x: cx + inner * Math.cos(a), y: cy + inner * Math.sin(a) }, to: { x: cx + outer * Math.cos(a), y: cy + outer * Math.sin(a) }, color: t.ink, width: 0.5 });
+    page.elements.push({ type: 'line', from: { x: cx + inner * Math.cos(a), y: cy + inner * Math.sin(a) }, to: { x: cx + outer * Math.cos(a), y: cy + outer * Math.sin(a) }, color: p.ink, width: 0.5 });
   }
-  c.fit(page, sign.name, { font: t.fonts.displayItalic, size: 30, leading: 1, color: t.ink, align: 'center', uppercase: t.headlineUppercase }, { x: cx - inner + mm(4), y: cy - mm(7), w: inner * 2 - mm(8), h: mm(12) }, { minSize: 14, maxLines: 1 });
-  c.fit(page, sign.dates, { ...s.label, align: 'center' }, { x: cx - inner, y: cy + mm(6), w: inner * 2, h: mm(4) }, { minSize: 5, maxLines: 1 });
+  c.fit(page, sign.name, { font: t.fonts.displayItalic, size: 30, leading: 1, color: p.ink, align: 'center', uppercase: t.headlineUppercase }, { x: cx - inner + mm(4), y: cy - mm(7), w: inner * 2 - mm(8), h: mm(12) }, { minSize: 14, maxLines: 1 });
+  c.fit(page, sign.dates, { ...s.label, color: p.muted, align: 'center' }, { x: cx - inner, y: cy + mm(6), w: inner * 2, h: mm(4) }, { minSize: 5, maxLines: 1 });
 
   const top = cy + outer + mm(14);
-  const used = c.fit(page, r.title === sign.name ? `Звёзды ${about(issue.name)}` : r.title, { ...s.headline, size: 36, align: 'center' }, { x: MARGIN, y: top, w: CONTENT.w, h: mm(24) }, { minSize: 20, maxLines: 2 });
+  const used = c.fit(page, r.title === sign.name ? `Звёзды ${about(issue.name)}` : r.title, { ...s.headline, size: 36, color: p.ink, align: 'center' }, { x: MARGIN, y: top, w: CONTENT.w, h: mm(24) }, { minSize: 20, maxLines: 2 });
   const textY = top + used + mm(10);
   const textW = CONTENT.w - mm(24);
   const textH = A4.h - BOTTOM - textY;
-  const set = (k: number) => paragraphs(text).map((p) => ({ text: p, style: { ...s.lede, size: s.lede.size * k, leading: 1.45, align: 'center' as const } }));
+  // A short horoscope is set larger rather than leaving the page half-empty.
+  const set = (k: number) => paragraphs(text).map((par) => ({ text: par, style: { ...s.lede, size: s.lede.size * k, leading: 1.45, color: p.ink, align: 'center' as const } }));
   const scale = [1.35, 1.2, 1.1, 1].find((k) => c.measure(set(k), textW) <= textH - mm(8)) ?? 1;
   c.text(page, set(scale), { x: MARGIN + mm(12), y: textY, w: textW, h: textH });
-  folio(c, s, page, issue);
+  folio(c, s, page, issue, undefined, { surface });
 }
 
-function thenAndNowPage(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, then: PhotoRef, now: PhotoRef | undefined, story: string) {
+function thenAndNowPage(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, then: PhotoRef, now: PhotoRef | undefined, story: string, surface: Surface = 'paper') {
   const t = s.t;
-  const page = c.addPage('then-now', A4, t.paper);
-  const used = lockup(c, s, page, 'Тогда', 'и сейчас', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { maxSize: 92 });
-  const own = r.title.trim().toLowerCase() === 'тогда и сейчас' ? 'Из семейного альбома' : r.title;
-  const sub = c.fit(page, own, { ...s.deck, size: 15 }, { x: MARGIN, y: TOP + used + mm(1), w: CONTENT.w * 0.7, h: mm(8) }, { minSize: 10, maxLines: 1 });
-  const top = TOP + used + sub + mm(10);
-  // Two instant prints pasted side by side, turned towards each other.
+  const p = palette(t, surface);
+  const page = c.addPage('then-now', A4, p.bg);
+  const sameAsDefault = r.title.trim().toLowerCase() === 'тогда и сейчас';
+  const top = rubricHeader(c, s, page, {
+    kicker: sameAsDefault ? 'Из семейного альбома' : 'Тогда и сейчас',
+    title: r.title,
+    deck: r.deck,
+    surface,
+    size: 46,
+    minSize: 22,
+    maxLines: 2,
+    gapAfter: mm(8),
+  });
+  // One calm album moment in the issue: two prints side by side, gently angled towards each other, without tape or stickers.
   const w = (CONTENT.w - GUTTER) / 2 + mm(3);
-  const ratio = Math.min(1.36, ((A4.h - BOTTOM - top - (story ? mm(42) : mm(8))) / w - 0.255) / 0.89);
+  const ratio = Math.min(1.36, ((A4.h - BOTTOM - top - (story ? mm(44) : mm(8))) / w - 0.255) / 0.89);
   const photoH = printHeight(then, w, true, ratio);
   const prints = [
-    { photo: then, label: 'Тогда', cx: MARGIN + w / 2 - mm(1), angle: -3 },
-    { photo: now, label: 'Сейчас', cx: A4.w - MARGIN - w / 2 + mm(1), angle: 2.5 },
+    { photo: then, label: 'Тогда', cx: MARGIN + w / 2 - mm(1), angle: -2 },
+    { photo: now, label: 'Сейчас', cx: A4.w - MARGIN - w / 2 + mm(1), angle: 2 },
   ];
   for (const b of prints) {
     if (!b.photo) continue;
-    print(c, s, page, b.photo, { cx: b.cx, cy: top + photoH / 2 + mm(2), w, angle: b.angle, caption: b.label, ratio, tape: true });
+    print(c, s, page, b.photo, { cx: b.cx, cy: top + photoH / 2 + mm(2), w, angle: b.angle, caption: b.label, ratio, tape: false });
   }
-  if (now) motif(page, s, A4.w / 2, top + photoH - mm(6), mm(18), { angle: 12 });
   if (story) {
-    const textTop = top + photoH + mm(13);
-    c.fit(page, `«${story.replace(/^[«"]|[»"]$/g, '')}»`, { font: t.fonts.serifItalic, size: s.deck.size * 1.15, leading: 1.35, color: t.ink }, { x: MARGIN, y: textTop, w: CONTENT.w * 0.8, h: A4.h - BOTTOM - textTop }, { minSize: 10, maxLines: 6 });
+    const textTop = top + photoH + mm(12);
+    renderPullQuote(c, s, page, story, { x: MARGIN, y: textTop, w: CONTENT.w * 0.85, h: A4.h - BOTTOM - textTop }, {
+      surface,
+      rule: 'bar',
+      size: s.deck.size * 1.15,
+      minSize: 10,
+      maxLines: 5,
+      color: p.ink,
+    });
   }
-  folio(c, s, page, issue);
+  folio(c, s, page, issue, undefined, { surface });
 }
 
-function rulesPages(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, rules: string[], portrait: PhotoRef | undefined, room: 0 | 1 | 2) {
+function rulesPages(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, rules: string[], portrait: PhotoRef | undefined, room: 0 | 1 | 2, rhythm: RhythmPlan, nextPreferred: Surface) {
   const t = s.t;
   // The spacious issue already reserves a page per rule. Otherwise share a page and flow
   // genuinely long free-text responses into continuation frames instead of clipping them.
-  const groups = room === 2 ? rules.map(rule => [rule]) : [rules];
+  const groups = room === 2 ? rules.map(ruleText => [ruleText]) : [rules];
   groups.forEach((group, groupIndex) => {
     const large = group.length <= 3;
     const dense = group.length >= 8;
-    const page = c.addPage('rules', A4, large ? t.soft : t.paper);
+    const surface = rhythm.next({
+      kind: 'rules',
+      surfaces: large ? ['tint', 'paper'] : ['paper', 'tint'],
+      density: large ? 'airy' : 'dense',
+      device: 'numbered-list',
+      nextPreferred: groupIndex < groups.length - 1 ? 'paper' : nextPreferred,
+    }).surface;
+    const p = palette(t, surface);
+    const page = c.addPage('rules', A4, p.bg);
     const photo = groupIndex === 0 && !dense ? portrait : undefined;
     const railW = photo ? CONTENT.w * (large ? 0.35 : 0.38) : 0;
     const headingW = photo ? CONTENT.w - railW - GUTTER : CONTENT.w;
-    let y = TOP;
-    if (groupIndex === 0 && r.title.toLocaleLowerCase('ru-RU') !== 'правила жизни') {
-      y += c.fit(page, 'Правила жизни', s.kicker, { x: MARGIN, y, w: headingW, h: mm(6) }, { minSize: 7, maxLines: 1 }) + mm(4);
-    }
-    y += c.fit(page, r.title, { ...s.headline, size: groupIndex === 0 ? 50 : 27 },
-      { x: MARGIN, y, w: headingW, h: mm(40) }, { minSize: 16, maxLines: 3 });
-    if (groupIndex === 0 && r.deck) y += mm(4) + c.fit(page, r.deck, { ...s.deck, size: 14 },
-      { x: MARGIN, y: y + mm(4), w: headingW, h: mm(18) }, { minSize: 9, maxLines: 3 });
+    let y = rubricHeader(c, s, page, {
+      kicker: groupIndex === 0 && r.title.toLocaleLowerCase('ru-RU') !== 'правила жизни' ? 'Правила жизни' : undefined,
+      title: r.title,
+      deck: groupIndex === 0 ? r.deck : '',
+      w: headingW,
+      surface,
+      size: groupIndex === 0 ? 50 : 27,
+      minSize: 16,
+      maxLines: 3,
+      titleMaxH: mm(40),
+      deckSize: 14,
+      deckMaxLines: 3,
+      continuation: groupIndex > 0,
+      gapAfter: 0,
+    });
     if (photo) {
       const ph = large ? railW * 1.05 : CONTENT.h;
       c.image(page, photo, { x: A4.w - MARGIN - railW, y: TOP, w: railW, h: ph });
@@ -1111,7 +1443,7 @@ function rulesPages(c: Composer, s: Styles, issue: Issue, r: { title: string; de
     const numW = large ? mm(19) : mm(12);
     const bodyW = colW - numW;
     const h = A4.h - BOTTOM - y;
-    const style = { font: large ? t.fonts.display : t.fonts.serif, size: large ? 56 : dense ? 28 : 31, leading: 1.13, color: t.ink };
+    const style = { font: large ? t.fonts.display : t.fonts.serif, size: large ? 56 : dense ? 28 : 31, leading: 1.13, color: p.ink };
     const count = (i: number) => String(groupIndex + i + 1).padStart(2, '0');
     // Measure at reading size first: unusually long single rules may exceed even a whole page.
     const heights = (size: number) => group.map(text => mm(7) + c.measure([{ text, style: { ...style, size } }], bodyW));
@@ -1120,8 +1452,8 @@ function rulesPages(c: Composer, s: Styles, issue: Issue, r: { title: string; de
     const ranges = dense ? [[0, split], [split, group.length]] as const : [[0, group.length]] as const;
     if (ranges.some(([start, end]) => minHeights.slice(start, end).reduce((sum, n) => sum + n, 0) > h)) {
       const copyAt = (size: number) => group.flatMap((text, i): Flowable[] => [
-        { text: count(i), style: { ...s.label, color: t.accent }, keepWithNext: true, spaceBefore: i ? mm(4) : 0 },
-        { text, style: { ...s.body, size, leading: 1.3 } },
+        { text: count(i), style: { ...s.label, color: p.accent }, keepWithNext: true, spaceBefore: i ? mm(4) : 0 },
+        { text, style: { ...s.body, size, leading: 1.3, color: p.ink } },
       ]);
       let story = c.story(copyAt(12), colW);
       // Use spare space on the continuation for larger type throughout the article.
@@ -1134,16 +1466,17 @@ function rulesPages(c: Composer, s: Styles, issue: Issue, r: { title: string; de
           break;
         }
       }
-      let sheet = page, startY = y;
+      let sheet = page, sheetSurface = surface, startY = y;
       while (!story.done) {
         const available = A4.h - BOTTOM - startY;
         const balancedH = Math.min(available, story.remainingHeight / cols + mm(6));
         c.flow(sheet, story, ranges.map((_, i) => ({
           x: MARGIN + i * (colW + gap), y: startY, w: colW, h: i < cols - 1 ? balancedH : available,
         })));
-        folio(c, s, sheet, issue);
+        folio(c, s, sheet, issue, undefined, { surface: sheetSurface });
         if (!story.done) {
-          sheet = c.addPage('rules', A4, t.paper);
+          sheetSurface = rhythm.next({ kind: 'rules', surfaces: ['paper', 'tint'], density: 'dense', device: 'numbered-list', nextPreferred }).surface;
+          sheet = c.addPage('rules', A4, palette(t, sheetSurface).bg);
           startY = TOP;
         }
       }
@@ -1157,15 +1490,15 @@ function rulesPages(c: Composer, s: Styles, issue: Issue, r: { title: string; de
       let row = y;
       for (let i = start; i < end; i++) {
         const rh = minHeights[i]! + (h - minimum) * ideal[i]! / weight;
-        c.line(page, { x, y: row }, { x: x + colW, y: row }, t.hairline);
-        c.fit(page, count(i), { font: t.fonts.numeral, size: large ? 23 : 16, leading: 1, color: t.accent },
-          { x, y: row + mm(3), w: numW - mm(2), h: rh - mm(6) }, { minSize: 8, maxLines: 1, verticalAlign: large ? 'middle' : 'top' });
+        rule(c, s, page, x, row, colW, { surface });
+        c.fit(page, count(i), { font: t.fonts.numeral, size: large ? 23 : 16, leading: 1, color: p.accent },
+          { x, y: row + mm(4), w: numW - mm(2), h: rh - mm(5) }, { minSize: 8, maxLines: 1 });
         c.fit(page, group[i]!, style, { x: x + numW, y: row + mm(3), w: bodyW, h: rh - mm(6) },
           { minSize: 12, maxLines: Math.max(1, Math.ceil(rh / 12)), verticalAlign: large ? 'middle' : 'top' });
         row += rh;
       }
     });
-    folio(c, s, page, issue);
+    folio(c, s, page, issue, undefined, { surface });
   });
 }
 
@@ -1194,23 +1527,33 @@ function friendEntries(c: Composer): Friend[] {
   });
 }
 
-function friendsPages(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, friends: Friend[]) {
+function friendsPages(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, friends: Friend[], rhythm: RhythmPlan, nextPreferred: Surface) {
   const t = s.t;
   const colW = (CONTENT.w - GUTTER) / 2;
   const avatar = mm(16);
   let page: Page | undefined;
+  let surface: Surface = 'paper';
   let col = 0;
   let y = 0;
   let top = 0;
   const open = (first: boolean) => {
-    page = c.addPage('friends', A4, t.paper);
-    top = TOP;
-    if (first) {
-      kicker(c, s, page, 'Инсайды', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
-      const used = c.fit(page, r.title, s.headline, { x: MARGIN, y: TOP + mm(8), w: CONTENT.w, h: mm(26) }, { minSize: 26, maxLines: 1 });
-      const deckUsed = r.deck ? c.fit(page, r.deck, s.deck, { x: MARGIN, y: TOP + mm(11) + used, w: CONTENT.w, h: mm(9) }, { minSize: 10, maxLines: 1 }) : 0;
-      top = TOP + mm(18) + used + deckUsed;
-    }
+    surface = rhythm.next({ kind: 'friends', surfaces: ['paper', 'tint'], density: 'dense', device: 'columns', nextPreferred }).surface;
+    const p = palette(t, surface);
+    page = c.addPage('friends', A4, p.bg);
+    top = first
+      ? rubricHeader(c, s, page, {
+          kicker: 'Инсайды',
+          title: r.title,
+          deck: r.deck,
+          surface,
+          size: 50,
+          minSize: 24,
+          maxLines: 1,
+          titleMaxH: mm(26),
+          deckMaxLines: 1,
+          gapAfter: mm(8),
+        })
+      : TOP;
     col = 0;
     y = top;
   };
@@ -1219,13 +1562,13 @@ function friendsPages(c: Composer, s: Styles, issue: Issue, r: { title: string; 
       col = 1;
       y = top;
     } else {
-      folio(c, s, page!, issue);
+      folio(c, s, page!, issue, undefined, { surface });
       open(false);
     }
   };
 
   const blockFlowables = (friend: Friend): Flowable[] => [
-    ...paragraphs(friend.story).map((p) => ({ text: p, style: s.body })),
+    ...paragraphs(friend.story).map((par) => ({ text: par, style: s.body })),
     ...(friend.wish ? [{ text: `«${friend.wish}»`, style: s.wish, spaceBefore: 4 }] : []),
   ];
   // Balance the columns when everything fits on the first page.
@@ -1300,12 +1643,13 @@ function friendsPages(c: Composer, s: Styles, issue: Issue, r: { title: string; 
     const textX = () => MARGIN + col * (colW + GUTTER);
     // Header: avatar, name, relation. Keep it with at least a few lines of the story.
     if (A4.h - BOTTOM - y < mm(40)) nextColumn();
+    const p = palette(t, surface);
     const headerTop = y;
-    const photo = friend.photos.find((p) => !c.isUsed(p));
+    const photo = friend.photos.find((ph) => !c.isUsed(ph));
     const nameX = photo ? textX() + avatar + mm(4) : textX();
     if (photo) c.image(page!, photo, { x: textX(), y: headerTop, w: avatar, h: avatar }, { shape: 'circle', focusY: 0.3 });
-    const nameH = c.fit(page!, friend.author, s.author, { x: nameX, y: headerTop + mm(1), w: colW - (nameX - textX()), h: mm(12) }, { minSize: 10, maxLines: 2 });
-    if (friend.relation) c.fit(page!, friend.relation, { ...s.label, color: t.accent }, { x: nameX, y: headerTop + nameH + mm(2), w: colW - (nameX - textX()), h: mm(4) }, { minSize: 5, maxLines: 1 });
+    const nameH = c.fit(page!, friend.author, { ...s.author, color: p.ink }, { x: nameX, y: headerTop + mm(1), w: colW - (nameX - textX()), h: mm(12) }, { minSize: 10, maxLines: 2 });
+    if (friend.relation) c.fit(page!, friend.relation, { ...s.label, color: p.accent }, { x: nameX, y: headerTop + nameH + mm(2), w: colW - (nameX - textX()), h: mm(4) }, { minSize: 5, maxLines: 1 });
     y = headerTop + Math.max(photo ? avatar : 0, nameH + mm(7)) + mm(4);
 
     const story = c.story(blockFlowables(friend), colW);
@@ -1314,109 +1658,140 @@ function friendsPages(c: Composer, s: Styles, issue: Issue, r: { title: string; 
       y += used;
       if (!story.done) nextColumn();
     }
-    c.line(page!, { x: textX(), y: y + mm(5) }, { x: textX() + mm(14), y: y + mm(5) }, t.accent, 1.2);
+    rule(c, s, page!, textX(), y + mm(5), mm(14), { variant: 'accent', surface, thickness: 1.2 });
     y += mm(11);
   });
-  folio(c, s, page!, issue);
+  folio(c, s, page!, issue, undefined, { surface });
 }
 
-/** One friend, one page: a big photo, their story in large type and the wish as a pull quote. */
-function friendFeaturePage(c: Composer, s: Styles, issue: Issue, friend: Friend, index = 0) {
+/** One friend, one page: a big photo, their story in large type and the wish as a shared pull quote. */
+function friendFeaturePage(c: Composer, s: Styles, issue: Issue, friend: Friend, index: number, rhythm: RhythmPlan, nextPreferred?: Surface) {
   const t = s.t;
-  const photo = friend.photos.find((p) => !c.isUsed(p));
-  // Every other friend is laid out as a scrapbook page: the photo pasted in as a print, the name beside it.
+  const photo = friend.photos.find((ph) => !c.isUsed(ph));
+  // Alternate between a side-by-side framed portrait and a top-bleed editorial portrait.
   const pasted = Boolean(photo) && index % 2 === 1 && t.portraitShape !== 'circle';
-  const page = c.addPage('friends', A4, pasted ? t.soft : t.paper);
+  const surface = rhythm.next({
+    kind: 'friends',
+    surfaces: pasted ? ['tint', 'paper'] : ['paper', 'tint'],
+    density: 'airy',
+    device: pasted ? 'friend-split' : 'friend-bleed',
+    nextPreferred,
+  }).surface;
+  const p = palette(t, surface);
+  const page = c.addPage('friends', A4, p.bg);
   let top = TOP;
   if (photo && pasted) {
-    const w = mm(100);
-    const h = printHeight(photo, w, false, 1.12);
-    print(c, s, page, photo, { cx: MARGIN + w / 2 + mm(2), cy: TOP + h / 2 + mm(4), w, angle: -3, ratio: 1.12, tape: true });
-    const x = MARGIN + w + mm(13);
+    const w = mm(96);
+    const h = w * 1.12;
+    c.image(page, photo, { x: MARGIN, y: TOP, w, h }, { focusY: 0.25 });
+    const x = MARGIN + w + mm(10);
     const bw = A4.w - MARGIN - x;
-    kicker(c, s, page, friend.relation || 'Инсайд', { x, y: TOP + mm(18), w: bw, h: mm(5) });
-    const nameH = c.fit(page, friend.author, { ...s.headline, size: 34 }, { x, y: TOP + mm(25), w: bw, h: mm(34) }, { minSize: 18, maxLines: 3 });
-    c.rect(page, { x, y: TOP + mm(29) + nameH, w: mm(18), h: 1.2 }, t.accent);
+    const headEnd = rubricHeader(c, s, page, {
+      kicker: friend.relation || 'Инсайд',
+      title: friend.author,
+      x,
+      y: TOP + mm(8),
+      w: bw,
+      size: 34,
+      minSize: 18,
+      maxLines: 3,
+      titleMaxH: mm(34),
+      rule: 'short',
+      surface,
+      gapAfter: mm(6),
+    });
     if (friend.oneWord) {
-      c.fit(page, `${issue.hero} одним словом:`, { ...s.label }, { x, y: TOP + mm(36) + nameH, w: bw, h: mm(4) }, { minSize: 5, maxLines: 1 });
-      scriptWord(c, s, page, friend.oneWord, { x: x - mm(4), y: TOP + mm(41) + nameH, w: bw + mm(4), h: mm(30) }, { angle: -5 });
+      c.fit(page, `${issue.hero} одним словом:`, { ...s.label, color: p.muted }, { x, y: headEnd, w: bw, h: mm(4) }, { minSize: 5, maxLines: 1 });
+      c.fit(page, friend.oneWord, { font: t.fonts.displayItalic, size: 32, leading: 1.05, color: p.accent }, { x, y: headEnd + mm(5.5), w: bw, h: mm(20) }, { minSize: 16, maxLines: 2 });
     }
-    motif(page, s, MARGIN + w - mm(2), TOP + h + mm(2), mm(17), { angle: 12 });
-    top = TOP + h + mm(16);
+    top = TOP + h + mm(12);
   } else if (photo && t.portraitShape === 'circle') {
-    const d = mm(110);
+    const d = mm(106);
     c.image(page, photo, { x: (A4.w - d) / 2, y: TOP, w: d, h: d }, { shape: 'circle', focusY: 0.3 });
-    if (friend.oneWord) scriptWord(c, s, page, friend.oneWord, { x: A4.w / 2 + mm(8), y: TOP + d - mm(20), w: mm(80), h: mm(22) }, { angle: -6 });
-    motif(page, s, (A4.w - d) / 2 + mm(6), TOP + mm(14), mm(16), { angle: -14 });
-    top = TOP + d + mm(12);
+    if (friend.oneWord) {
+      c.fit(page, friend.oneWord, { font: t.fonts.displayItalic, size: 22, leading: 1, color: p.accent, align: 'center' }, { x: MARGIN, y: TOP + d + mm(3), w: CONTENT.w, h: mm(9) }, { minSize: 12, maxLines: 1 });
+    }
+    top = TOP + d + mm(friend.oneWord ? 15 : 10);
   } else if (photo) {
-    const h = mm(136);
+    const h = mm(134);
     c.image(page, photo, { x: -BLEED, y: -BLEED, w: A4.w + 2 * BLEED, h: h + BLEED }, { focusY: 0.3 });
     if (friend.oneWord) {
-      // The friend's one word about the hero, written across the photo.
-      shade(c, s, page, h - mm(60), h, 0.45, 'up');
-      scriptWord(c, s, page, friend.oneWord, { x: A4.w - MARGIN - mm(110), y: h - mm(30), w: mm(110), h: mm(24) }, { angle: -4, align: 'right', color: t.onPhoto });
+      shade(c, s, page, h - mm(54), h, 0.5, 'up');
+      c.fit(page, friend.oneWord, { font: t.fonts.displayItalic, size: 36, leading: 1, color: t.onPhoto, align: 'right' }, { x: A4.w - MARGIN - mm(110), y: h - mm(22), w: mm(110), h: mm(16) }, { minSize: 16, maxLines: 1 });
     }
     top = h + mm(10);
   }
   let textTop = top;
   if (!pasted) {
-    kicker(c, s, page, friend.relation ? `Инсайд · ${friend.relation}` : 'Инсайд', { x: MARGIN, y: top, w: CONTENT.w, h: mm(5) });
-    const used = c.fit(page, friend.author, { ...s.headline, size: photo ? 36 : 48 }, { x: MARGIN, y: top + mm(7), w: CONTENT.w, h: mm(26) }, { minSize: 20, maxLines: 2 });
-    textTop = top + mm(13) + used;
+    textTop = rubricHeader(c, s, page, {
+      kicker: friend.relation ? `Инсайд · ${friend.relation}` : 'Инсайд',
+      title: friend.author,
+      y: top,
+      size: photo ? 36 : 48,
+      minSize: 20,
+      maxLines: 2,
+      titleMaxH: mm(26),
+      surface,
+      gapAfter: mm(6),
+    });
   }
-  // The wish is a note by hand taped to the foot of the page; the story is set as large as the room above it allows.
-  const noteH = friend.wish ? mm(46) : 0;
-  const room = A4.h - BOTTOM - textTop - (noteH ? noteH + mm(6) : 0);
-  const set = (k: number): Flowable[] => paragraphs(friend.story).map((p) => ({ text: p, style: { ...s.lede, size: s.lede.size * k } }));
+  // The wish is a clean editorial pull quote at the foot of the page; the story is set as large as the room above it allows.
+  const quoteH = friend.wish ? mm(42) : 0;
+  const noteH = quoteH;
+  const room = A4.h - BOTTOM - textTop - (quoteH ? quoteH + mm(6) : 0);
+  const set = (k: number): Flowable[] => paragraphs(friend.story).map((par) => ({ text: par, style: { ...s.lede, size: s.lede.size * k, color: p.ink } }));
   const scales = friend.wish ? [1.5, 1.35, 1.2, 1.08] : [2.1, 1.85, 1.65, 1.5, 1.35, 1.2, 1.08];
   const scale = scales.find((k) => c.measure(set(k), CONTENT.w) <= room - (friend.wish ? 0 : mm(14))) ?? 0.92;
   const measured = c.measure(set(scale), CONTENT.w);
   let storyY = textTop;
   if (!friend.wish && measured < room * 0.72) {
-    c.line(page, { x: MARGIN, y: textTop }, { x: A4.w - MARGIN, y: textTop }, t.hairline, 0.6);
+    rule(c, s, page, MARGIN, textTop, CONTENT.w, { surface });
     storyY = textTop + (room - measured) * 0.42;
-    c.line(page, { x: MARGIN, y: A4.h - BOTTOM }, { x: A4.w - MARGIN, y: A4.h - BOTTOM }, t.hairline, 0.6);
+    rule(c, s, page, MARGIN, A4.h - BOTTOM, CONTENT.w, { surface });
   }
   const story = c.story(set(scale), CONTENT.w);
   c.flow(page, story, [{ x: MARGIN, y: storyY, w: CONTENT.w, h: A4.h - BOTTOM - storyY - (noteH ? noteH + mm(6) : 0) }]);
   if (friend.wish) {
-    const w = mm(96);
-    const cx = A4.w - MARGIN - w / 2 - mm(2);
-    const cy = A4.h - BOTTOM - noteH / 2 - mm(4);
-    tilt(page, c.pages.length % 2 === 0 ? 2.5 : -2.5, { x: cx, y: cy }, (layer) => {
-      layer.elements.push({ type: 'rect', box: { x: cx - w / 2 + mm(1.2), y: cy - noteH / 2 + mm(1.8), w, h: noteH }, fill: '#000000', opacity: 0.15 });
-      const paper = pasted || t.soft === t.paper ? t.decor.print : t.soft;
-      c.rect(layer, { x: cx - w / 2, y: cy - noteH / 2, w, h: noteH }, paper, { stroke: { color: t.hairline, width: 0.3 } });
-      c.fit(layer, friend.wish.replace(/^[«"]|[»"]$/g, ''), { font: t.fonts.hand, size: 21, leading: 1.1, color: paper === t.decor.print ? '#2b2622' : t.ink }, { x: cx - w / 2 + mm(7), y: cy - noteH / 2 + mm(8), w: w - mm(14), h: noteH - mm(14) }, { minSize: 11, maxLines: 4, verticalAlign: 'middle' });
-      tape(layer, s, cx, cy - noteH / 2 + mm(0.5), mm(28), -4);
+    renderPullQuote(c, s, page, friend.wish, { x: MARGIN, y: A4.h - BOTTOM - quoteH, w: CONTENT.w * 0.85, h: quoteH }, {
+      surface,
+      rule: 'bar',
+      size: 20,
+      minSize: 12,
+      maxLines: 4,
     });
-    motif(page, s, cx - w / 2 - mm(8), cy + noteH / 2 - mm(8), mm(15), { angle: -12 });
   }
-  folio(c, s, page, issue);
+  folio(c, s, page, issue, undefined, { surface });
   // A very long story continues on the next page.
   while (!story.done) {
-    const next = c.addPage('friends', A4, t.paper);
+    const nextSurface = rhythm.next({ kind: 'friends', surfaces: ['paper', 'tint'], density: 'dense', device: 'columns', nextPreferred }).surface;
+    const next = c.addPage('friends', A4, palette(t, nextSurface).bg);
     c.flow(next, story, [CONTENT]);
-    folio(c, s, next, issue);
+    folio(c, s, next, issue, undefined, { surface: nextSurface });
   }
 }
 
-
-function essayPages(c: Composer, s: Styles, issue: Issue, section: { heading: string; body: string }, photo: PhotoRef | undefined) {
+function essayPages(c: Composer, s: Styles, issue: Issue, section: { heading: string; body: string }, photo: PhotoRef | undefined, rhythm: RhythmPlan, nextPreferred: Surface) {
   const t = s.t;
   const width = CONTENT.w * 0.82;
   const style: TextStyle = { ...s.lede, size: s.lede.size * 1.15, leading: 1.5, paragraphSpacing: 8 };
-  const story = c.story(paragraphs(section.body).map((p) => ({ text: p, style })), width);
+  const story = c.story(paragraphs(section.body).map((par) => ({ text: par, style })), width);
   let first = true;
   while (!story.done) {
-    const page = c.addPage('article', A4, t.paper);
-    let top = TOP;
-    if (first) {
-      kicker(c, s, page, 'Очерк', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
-      const used = c.fit(page, section.heading, { ...s.headline, size: 48 }, { x: MARGIN, y: TOP + mm(8), w: CONTENT.w, h: mm(30) }, { minSize: 24, maxLines: 2 });
-      top = TOP + mm(18) + used;
-    }
+    const surface = rhythm.next({ kind: 'article', surfaces: ['paper', 'tint'], density: 'airy', device: 'essay', nextPreferred }).surface;
+    const p = palette(t, surface);
+    const page = c.addPage('article', A4, p.bg);
+    const top = first
+      ? rubricHeader(c, s, page, {
+          kicker: 'Очерк',
+          title: section.heading,
+          size: 48,
+          minSize: 24,
+          maxLines: 2,
+          titleMaxH: mm(30),
+          surface,
+          gapAfter: mm(8),
+        })
+      : TOP;
     const frame = { x: MARGIN, y: top, w: width, h: A4.h - BOTTOM - top };
     const fitsHere = story.remainingHeight <= frame.h;
     const used = c.flow(page, story, [frame]);
@@ -1425,7 +1800,7 @@ function essayPages(c: Composer, s: Styles, issue: Issue, section: { heading: st
     if (first && fitsHere && photo && free > mm(70)) {
       c.image(page, photo, { x: -BLEED, y: top + used + mm(10), w: A4.w + 2 * BLEED, h: A4.h - (top + used + mm(10)) + BLEED });
     } else {
-      folio(c, s, page, issue);
+      folio(c, s, page, issue, undefined, { surface });
     }
     first = false;
   }
@@ -1460,25 +1835,38 @@ function photoStory(
   photos: PhotoRef[],
   budget: number,
   quotes: Poster[],
-  dark: () => boolean,
+  rhythm: RhythmPlan,
+  nextPreferred: Surface,
 ) {
   const t = s.t;
+  const posterSurfaces: Surface[] = t.quotes === 'editorial' ? ['dark', 'paper', 'accent', 'tint'] : ['accent', 'dark', 'tint', 'paper'];
   const pages = Math.min(budget, photoCapacity(photos).max);
   if (pages <= 0) {
     if (photos.length > 0 && budget > 0) c.warn(`Не поместилось ${photos.length} фото из галереи`);
-    for (const quote of quotes) posterPage(c, s, issue, quote, dark());
+    for (const quote of quotes) {
+      const slot = rhythm.next({ kind: quote.kind === 'quote' ? 'quote' : 'manifesto', surfaces: posterSurfaces, density: 'airy', device: 'poster', nextPreferred });
+      posterPage(c, s, issue, quote, slot.surface);
+    }
     return;
   }
   const opener = storyOpener(photos);
+  rhythm.next({ kind: 'photos', surfaces: ['photo'], density: 'airy', device: 'photo-opener', pin: true });
   const first = c.addPage('photos', A4, t.shadow);
   c.image(first, opener, FULL_BLEED);
-  shade(c, s, first, -BLEED, mm(80), 0.5, 'down');
-  shade(c, s, first, A4.h - mm(140), A4.h + BLEED, 0.7, 'up');
-  kicker(c, s, first, 'Фотосессия', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) }, t.kicker === 'bar' ? undefined : t.onPhoto);
-  // The photo rubric's own title above the display word.
-  const lockTop = A4.h - mm(84);
-  c.fit(first, r.title, { ...s.deck, size: 16, color: t.onPhoto }, { x: MARGIN, y: lockTop - mm(12), w: CONTENT.w, h: mm(9) }, { minSize: 10, maxLines: 1 });
-  lockup(c, s, first, 'Фото', '', { x: MARGIN, y: lockTop, w: CONTENT.w, h: mm(60) }, { color: t.onPhoto, scriptColor: t.onPhoto, maxSize: 150 });
+  shade(c, s, first, -BLEED, mm(76), 0.45, 'down');
+  shade(c, s, first, A4.h - mm(140), A4.h + BLEED, 0.72, 'up');
+  kicker(c, s, first, 'Фотосессия', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) }, { surface: 'photo' });
+  rubricHeader(c, s, first, {
+    title: r.title,
+    deck: r.deck,
+    y: A4.h - mm(76),
+    surface: 'photo',
+    size: 68,
+    minSize: 30,
+    maxLines: 2,
+    titleMaxH: mm(48),
+    gapAfter: 0,
+  });
 
   const rest = photos.filter((p) => p !== opener);
   const left = pages - 1;
@@ -1512,7 +1900,7 @@ function photoStory(
   });
   while (quoted < quotes.length) sequence.push({ kind: 'quote', poster: quotes[quoted++]! });
 
-  let singles = 0;
+  const state = { singles: 0, verticalUsed: false };
   for (let i = 0; i < sequence.length; i++) {
     let item = sequence[i]!;
     // A spread opens on a left-hand (even) page: bring the next single page or quote forward if needed.
@@ -1523,10 +1911,23 @@ function photoStory(
         item = sequence[i]!;
       } else item = { kind: 'page', photos: [item.photo] };
     }
-    if (item.kind === 'quote') posterPage(c, s, issue, item.poster, dark());
-    else if (item.kind === 'spread') spreadPages(c, s, item.photo);
-    // Single photos alternate between full bleed and a framed print.
-    else photoPage(c, s, issue, item.photos, item.photos.length === 1 ? singles++ : 0);
+    const itemNextPref: Surface = i === sequence.length - 1 ? nextPreferred : (sequence[i + 1]?.kind === 'spread' ? 'photo' : 'paper');
+    if (item.kind === 'quote') {
+      const slot = rhythm.next({
+        kind: item.poster.kind === 'quote' ? 'quote' : 'manifesto',
+        surfaces: posterSurfaces,
+        density: 'airy',
+        device: 'poster',
+        nextPreferred: itemNextPref,
+      });
+      posterPage(c, s, issue, item.poster, slot.surface);
+    } else if (item.kind === 'spread') {
+      rhythm.next({ kind: 'spread', surfaces: ['photo'], density: 'airy', device: 'spread', pin: true });
+      rhythm.next({ kind: 'spread', surfaces: ['photo'], density: 'airy', device: 'spread', pin: true });
+      spreadPages(c, s, item.photo);
+    } else {
+      photoPage(c, s, issue, item.photos, state, rhythm, itemNextPref);
+    }
   }
 }
 
@@ -1550,43 +1951,81 @@ function photoRhythm(photos: number, pages: number): number[] {
 }
 
 /**
- * A page of the photo story. Single photos alternate between full bleed (every other one with a
- * band of vertical type) and one large instant print; pairs and trios alternate between a clean
- * grid and a scrapbook page of pasted prints. `single` counts the single-photo pages so far.
+ * A page of the photo story driven by the rhythm plan: chooses both surface and visual device so
+ * neighbours differ and no visual gimmick (like vertical type) repeats back-to-back or twice in one story.
  */
-function photoPage(c: Composer, s: Styles, issue: Issue, photos: PhotoRef[], single = 0) {
+function photoPage(
+  c: Composer,
+  s: Styles,
+  issue: Issue,
+  photos: PhotoRef[],
+  state: { singles: number; verticalUsed: boolean },
+  rhythm: RhythmPlan,
+  nextPreferred: Surface,
+) {
   const t = s.t;
-  const page = c.addPage('photos', A4, t.paper);
   const seed = `${issue.hero}:photos:${c.pages.length}`;
   if (photos.length === 1) {
-    // Singles take turns: a band of type up the side, a smaller photo with air around it, the photo in full bleed
-    // with one huge word up its edge, the photo alone. The scale changes from page to page, as in a real issue.
     const photo = photos[0]!;
     const tall = photo.height > photo.width;
-    const turn = single % 4;
-    if (turn === 0 && tall) {
+    const single = state.singles++;
+    const canVertical = tall && !state.verticalUsed;
+    const prevWasPhoto = rhythm.last?.surface === 'photo';
+    // Alternate calm framed/airy pages with full-bleed photos; vertical type appears at most once in the story.
+    const candidates: Array<'airy' | 'bleed' | 'band' | 'word'> = prevWasPhoto
+      ? (canVertical ? ['airy', 'band', 'bleed'] : ['airy', 'bleed'])
+      : single % 3 === 0 && canVertical
+        ? ['word', 'airy', 'bleed']
+        : single % 2 === 0
+          ? ['airy', 'bleed']
+          : ['bleed', 'airy'];
+    const device = rhythm.pickDevice(candidates.map((d) => `photo-${d}`)).replace('photo-', '') as 'airy' | 'bleed' | 'band' | 'word';
+    if (device === 'band') {
+      state.verticalUsed = true;
+      const surface = rhythm.next({ kind: 'photos', surfaces: ['accent', 'dark', 'tint'], density: 'airy', device: 'photo-vertical', nextPreferred }).surface;
+      const p = palette(t, surface);
+      const page = c.addPage('photos', A4, p.bg);
       const band = mm(30);
-      const words = [issue.hero, issue.birthYear ? `EST. ${issue.birthYear}` : issue.month, issue.occasion || issue.month];
+      const labelWord = issue.birthYear ? `EST. ${issue.birthYear}` : issue.hero;
       c.image(page, photo, { x: -BLEED, y: -BLEED, w: A4.w - band + BLEED, h: A4.h + 2 * BLEED }, { focusY: 0.3 });
-      c.rect(page, { x: A4.w - band, y: -BLEED, w: band + BLEED, h: A4.h + 2 * BLEED }, t.accent);
-      verticalType(c, page, words[(single / 4) % words.length]!.toLocaleUpperCase('ru-RU'), { font: t.fonts.display, size: 64, leading: 1, color: t.onAccent, tracking: 2 }, { x: A4.w - band, y: mm(16), w: band, h: A4.h - mm(32) });
+      c.rect(page, { x: A4.w - band, y: -BLEED, w: band + BLEED, h: A4.h + 2 * BLEED }, p.bg);
+      verticalType(c, page, labelWord.toLocaleUpperCase('ru-RU'), { font: t.fonts.display, size: 64, leading: 1, color: p.ink, tracking: 2 }, { x: A4.w - band, y: mm(16), w: band, h: A4.h - mm(32) });
       return;
     }
-    if (turn === 1) {
-      airyPhotoPage(c, s, issue, page, photo);
+    if (device === 'airy') {
+      const surface = rhythm.next({ kind: 'photos', surfaces: ['paper', 'tint'], density: 'airy', device: 'photo-airy', nextPreferred }).surface;
+      const page = c.addPage('photos', A4, palette(t, surface).bg);
+      airyPhotoPage(c, s, issue, page, photo, surface);
       return;
     }
+    if (device === 'word') state.verticalUsed = true;
+    rhythm.next({ kind: 'photos', surfaces: ['photo'], density: 'airy', device: device === 'word' ? 'photo-vertical' : 'photo-bleed', pin: true });
+    const page = c.addPage('photos', A4, t.shadow);
     c.image(page, photo, FULL_BLEED);
-    if (turn === 2 && tall) bigWord(c, s, page, issue);
-    return;
-  }
-  if (photos.length <= 3 && c.pages.length % 2 === 0) {
-    scrapbookPage(c, s, issue, page, photos, seed);
+    if (device === 'word' && tall) bigWord(c, s, page, issue);
     return;
   }
   if (photos.length === 4) {
-    if (c.pages.length % 2 === 0) photoBoothPage(c, s, issue, page, photos);
-    else contactSheet(c, s, issue, page, photos, seed);
+    const prevLoud = rhythm.last?.surface === 'dark' || rhythm.last?.surface === 'accent';
+    const device = rhythm.pickDevice(prevLoud ? ['photo-grid', 'photo-booth', 'contact-sheet'] : ['contact-sheet', 'photo-booth', 'photo-grid']);
+    if (device === 'photo-booth') {
+      const surface = rhythm.next({ kind: 'photos', surfaces: ['accent', 'tint', 'paper'], density: 'dense', device: 'photo-booth', nextPreferred }).surface;
+      const page = c.addPage('photos', A4, palette(t, surface).bg);
+      photoBoothPage(c, s, issue, page, photos, surface);
+      return;
+    }
+    if (device === 'contact-sheet') {
+      const surface = rhythm.next({ kind: 'photos', surfaces: ['dark', 'tint', 'paper'], density: 'dense', device: 'contact-sheet', nextPreferred }).surface;
+      const page = c.addPage('photos', A4, palette(t, surface).bg);
+      contactSheet(c, s, issue, page, photos, seed, surface);
+      return;
+    }
+  }
+  const device = photos.length <= 3 ? rhythm.pickDevice(c.pages.length % 2 === 0 ? ['photo-scrapbook', 'photo-grid'] : ['photo-grid', 'photo-scrapbook']) : 'photo-grid';
+  const surface = rhythm.next({ kind: 'photos', surfaces: ['paper', 'tint'], density: photos.length >= 3 ? 'dense' : 'airy', device, nextPreferred }).surface;
+  const page = c.addPage('photos', A4, palette(t, surface).bg);
+  if (device === 'photo-scrapbook') {
+    scrapbookPage(c, s, issue, page, photos, seed, surface);
     return;
   }
   const frame = { x: MARGIN, y: TOP, w: CONTENT.w, h: CONTENT.h - mm(4) };
@@ -1607,24 +2046,25 @@ function photoPage(c: Composer, s: Styles, issue: Issue, photos: PhotoRef[], sin
       { ...right, y: frame.y + h + gap, h },
     ];
   }
-  // A sheet of prints on tinted paper: every photo with a paper-white edge.
-  c.rect(page, FULL_BLEED, t.soft);
-  photos.forEach((photo, i) => c.image(page, photo, boxes[i]!, { stroke: { color: t.decor.print, width: 5 } }));
-  folio(c, s, page, issue);
+  const border = surface === 'tint' ? t.decor.print : undefined;
+  photos.forEach((photo, i) => c.image(page, photo, boxes[i]!, border ? { stroke: { color: border, width: 5 } } : {}));
+  folio(c, s, page, issue, undefined, { surface });
 }
-
 
 /**
  * Four photos as a contact sheet: two strips of film on a dark table, frame numbers, and the
  * editor's grease pencil around the pick of the roll.
  */
-function contactSheet(c: Composer, s: Styles, issue: Issue, page: Page, photos: PhotoRef[], seed: string) {
+function contactSheet(c: Composer, s: Styles, issue: Issue, page: Page, photos: PhotoRef[], seed: string, surface: Surface = 'dark') {
   const t = s.t;
   const random = rng(seed);
   const amber = '#f0b429';
-  c.rect(page, FULL_BLEED, '#141312');
-  c.fit(page, `контактный лист · ${issue.hero}`, { font: t.fonts.hand, size: 17, leading: 1, color: '#efe9df' }, { x: MARGIN, y: TOP - mm(5), w: mm(120), h: mm(8) }, { minSize: 10, maxLines: 1 });
-  c.fit(page, `Плёнка № ${String(1 + Math.floor(random() * 8)).padStart(2, '0')} · 36 кадров`, { font: t.fonts.sansBold, size: 6.5, leading: 1, color: amber, tracking: 1.6, uppercase: true, align: 'right' }, { x: A4.w - MARGIN - mm(70), y: TOP - mm(2.5), w: mm(70), h: mm(4) }, { minSize: 5, maxLines: 1 });
+  const darkTable = surface === 'dark';
+  const bg = darkTable ? '#141312' : palette(t, surface).bg;
+  const fg = darkTable ? '#efe9df' : palette(t, surface).ink;
+  c.rect(page, FULL_BLEED, bg);
+  photoCaption(c, s, page, `Контактный лист · ${issue.hero}`, { x: MARGIN, y: TOP - mm(3), w: mm(115), h: mm(5) }, { color: fg, credit: true, maxLines: 1 });
+  photoCaption(c, s, page, `Плёнка № ${String(1 + Math.floor(random() * 8)).padStart(2, '0')} · 36 кадров`, { x: A4.w - MARGIN - mm(70), y: TOP - mm(3), w: mm(70), h: mm(5) }, { color: darkTable ? amber : palette(t, surface).accent, align: 'right', credit: true, maxLines: 1 });
   const top = TOP + mm(8);
   const gap = mm(9);
   const stripH = (A4.h - BOTTOM - mm(4) - top - gap) / 2;
@@ -1655,7 +2095,7 @@ function contactSheet(c: Composer, s: Styles, issue: Issue, page: Page, photos: 
   });
   const chosen = pickBox as Box | undefined;
   if (chosen) {
-    // The pick of the roll: circled twice by hand, with a note.
+    // The pick of the roll: circled with grease pencil, labelled cleanly without script font.
     const cx = Math.min(A4.w - mm(48), Math.max(mm(48), chosen.x + chosen.w / 2));
     const cy = chosen.y + chosen.h / 2;
     const mark = luminance(t.accent) < 0.1 ? amber : t.accent;
@@ -1664,24 +2104,20 @@ function contactSheet(c: Composer, s: Styles, issue: Issue, page: Page, photos: 
         layer.elements.push({ type: 'ellipse', cx, cy, rx: mm(44) + dr, ry: chosen.h * 0.46 + dr, stroke: { color: mark, width: 2.2 } });
       });
     }
-    scriptWord(c, s, page, 'вот этот!', { x: cx - mm(34), y: chosen.y + chosen.h - mm(20), w: mm(80), h: mm(18) }, { angle: -6, color: '#ffffff', size: 30 });
+    photoCaption(c, s, page, 'Выбор редакции', { x: cx - mm(28), y: chosen.y + chosen.h - mm(10), w: mm(56), h: mm(5) }, { color: '#ffffff', align: 'center', credit: true, maxLines: 1 });
   }
-  folio(c, s, page, issue, undefined, '#8a8580');
+  folio(c, s, page, issue, undefined, darkTable ? '#8a8580' : { surface });
 }
 
-/** Two or three prints laid on tinted paper, stepping down the page. */
-function scrapbookPage(c: Composer, s: Styles, issue: Issue, page: Page, photos: PhotoRef[], seed: string) {
-  const t = s.t;
-  c.rect(page, FULL_BLEED, t.soft);
+/** Two or three prints stepping down the page cleanly (no tape or stickers). */
+function scrapbookPage(c: Composer, s: Styles, issue: Issue, page: Page, photos: PhotoRef[], seed: string, surface: Surface = 'tint') {
   const random = rng(seed);
   const top = TOP + mm(2);
   const bottom = A4.h - BOTTOM - mm(6);
-  // As large as the page allows without one print covering the caption of another.
   const unit = photos.reduce((sum, p) => sum + printHeight(p, 1, false), 0);
   const w = Math.min(A4.w * 0.52, (bottom - top - mm(3) * (photos.length - 1)) / unit);
   const heights = photos.map((p) => printHeight(p, w, false));
   const flip = random() < 0.5 ? 1 : -1;
-  // Prints step down the page from one side to the other; a trio puts the middle one opposite.
   const half = w / 2 / A4.w;
   const edge = MARGIN / A4.w + half + 0.01;
   const xs = photos.length === 2 ? [edge + 0.03, 1 - edge - 0.03] : [edge, 1 - edge, edge + 0.06];
@@ -1689,18 +2125,10 @@ function scrapbookPage(c: Composer, s: Styles, issue: Issue, page: Page, photos:
     const h = heights[i]!;
     const cy = i === 0 ? top + h / 2 : i === photos.length - 1 ? bottom - h / 2 : top + heights[0]! + mm(3) + h / 2;
     const cx = A4.w * (flip > 0 ? xs[i]! : 1 - xs[i]!);
-    const angle = (i % 2 === 0 ? -1 : 1) * flip * (2 + random() * 3);
-    print(c, s, page, photo, { cx, cy, w, angle, tape: i !== 1 });
+    const angle = (i % 2 === 0 ? -1 : 1) * flip * (1 + random() * 1.2);
+    print(c, s, page, photo, { cx, cy, w, angle, tape: false });
   });
-  // At most one sticker in an empty corner (within the issue's budget).
-  const wordRight = flip > 0;
-  sprinkle(page, s, seed, [
-    { x: wordRight ? A4.w - MARGIN - mm(22) : MARGIN + mm(22), y: top + mm(48) },
-    { x: wordRight ? MARGIN + mm(18) : A4.w - MARGIN - mm(18), y: photos.length === 2 ? bottom - mm(30) : (top + bottom) / 2 + mm(40) },
-    // A trio's last print stands in that corner: no third sticker over its caption.
-    ...(photos.length === 2 ? [{ x: wordRight ? MARGIN + mm(34) : A4.w - MARGIN - mm(34), y: bottom - mm(10) }] : []),
-  ], mm(20));
-  folio(c, s, page, issue);
+  folio(c, s, page, issue, undefined, { surface });
 }
 
 /** Each guest-book page asks its own question, so guests do not all write «С днём рождения!». */
@@ -1711,47 +2139,70 @@ const GUEST_PROMPTS: Array<(hero: HeroName) => { kicker: string; title: string; 
   (hero) => ({ kicker: 'Совет', title: 'Через десять лет', prompt: `Один совет, который пригодится ${hero.dat} в будущем`, lines: 'ruled' }),
 ];
 
-function guestBookPage(c: Composer, s: Styles, issue: Issue, index: number) {
+function guestBookPage(c: Composer, s: Styles, issue: Issue, index: number, surface: Surface = 'paper') {
   const t = s.t;
+  const p = palette(t, surface);
   const { kicker: label, title, prompt, lines } = GUEST_PROMPTS[index % GUEST_PROMPTS.length]!(issue.name);
-  const page = c.addPage('wishes', A4, t.paper);
+  const page = c.addPage('wishes', A4, p.bg);
   const editorial = t.quotes === 'editorial';
   const frame = { x: MARGIN, y: TOP, w: CONTENT.w, h: CONTENT.h - mm(6) };
   if (editorial) {
     // Hairlines top and bottom instead of a box: stationery of a fashion house.
-    c.line(page, { x: frame.x, y: frame.y }, { x: frame.x + frame.w, y: frame.y }, t.ink, 0.6);
-    c.line(page, { x: frame.x, y: frame.y + frame.h }, { x: frame.x + frame.w, y: frame.y + frame.h }, t.ink, 0.6);
-  } else c.rect(page, frame, undefined, { stroke: { color: t.accent, width: 1.2 } });
-  c.fit(page, label, { ...s.kicker, align: 'center' }, { x: frame.x, y: frame.y + mm(12), w: frame.w, h: mm(5) }, { minSize: 6, maxLines: 1 });
-  c.fit(page, title, { ...s.headline, size: 40, align: 'center' }, { x: frame.x + mm(10), y: frame.y + mm(20), w: frame.w - mm(20), h: mm(20) }, { minSize: 22, maxLines: 1 });
-  c.fit(page, prompt, { ...s.deck, size: 12, align: 'center', color: t.muted }, { x: frame.x + mm(16), y: frame.y + mm(42), w: frame.w - mm(32), h: mm(8) }, { minSize: 8, maxLines: 1 });
+    rule(c, s, page, frame.x, frame.y, frame.w, { variant: 'strong', surface });
+    rule(c, s, page, frame.x, frame.y + frame.h, frame.w, { variant: 'strong', surface });
+  } else c.rect(page, frame, undefined, { stroke: { color: p.accent, width: 1.2 } });
+  const headBottom = rubricHeader(c, s, page, {
+    kicker: label,
+    title,
+    deck: prompt,
+    x: frame.x + mm(10),
+    y: frame.y + mm(12),
+    w: frame.w - mm(20),
+    size: 40,
+    minSize: 22,
+    maxLines: 1,
+    titleMaxH: mm(20),
+    deckSize: 12,
+    deckMaxLines: 1,
+    align: 'center',
+    surface,
+    gapAfter: mm(14),
+  });
   let n = 1;
-  for (let y = frame.y + mm(66); y < frame.y + frame.h - mm(10); y += mm(13)) {
+  for (let y = Math.max(frame.y + mm(66), headBottom); y < frame.y + frame.h - mm(10); y += mm(13)) {
     const x0 = frame.x + mm(12);
-    if (lines === 'numbered') c.fit(page, String(n++).padStart(2, '0'), { font: t.fonts.numeral, size: 13, leading: 1, color: s.kicker.color }, { x: x0, y: y - mm(6), w: mm(10), h: mm(6) }, { minSize: 8, maxLines: 1 });
-    page.elements.push({ type: 'line', from: { x: x0 + (lines === 'numbered' ? mm(12) : 0), y }, to: { x: frame.x + frame.w - mm(12), y }, color: t.hairline, width: 0.6, dash: editorial ? undefined : [1.5, 2.5] });
+    if (lines === 'numbered') c.fit(page, String(n++).padStart(2, '0'), { font: t.fonts.numeral, size: 13, leading: 1, color: p.accent }, { x: x0, y: y - mm(6), w: mm(10), h: mm(6) }, { minSize: 8, maxLines: 1 });
+    rule(c, s, page, x0 + (lines === 'numbered' ? mm(12) : 0), y, frame.w - mm(24) - (lines === 'numbered' ? mm(12) : 0), { surface, dash: editorial ? undefined : [1.5, 2.5] });
   }
-  sprinkle(page, s, `${issue.hero}:guests:${index}`, [{ x: frame.x + frame.w - mm(16), y: frame.y + mm(18) }, { x: frame.x + mm(16), y: frame.y + mm(50) }], mm(15));
-  folio(c, s, page, issue);
+  folio(c, s, page, issue, undefined, { surface });
 }
 
 /** Frames for instant photos from the party, with a line under each for a caption. */
-function partyPhotosPage(c: Composer, s: Styles, issue: Issue) {
+function partyPhotosPage(c: Composer, s: Styles, issue: Issue, surface: Surface = 'tint') {
   const t = s.t;
-  const page = c.addPage('wishes', A4, t.panel);
-  kicker(c, s, page, 'На празднике', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) });
-  const used = c.fit(page, 'Фото с праздника', { ...s.headline, size: 40 }, { x: MARGIN, y: TOP + mm(8), w: CONTENT.w, h: mm(20) }, { minSize: 22, maxLines: 1 });
-  c.fit(page, 'Вклейте сюда снимки этого вечера и подпишите, кто на них', { ...s.deck, size: 12, color: t.muted }, { x: MARGIN, y: TOP + mm(11) + used, w: CONTENT.w, h: mm(8) }, { minSize: 8, maxLines: 1 });
-  const top = TOP + mm(26) + used;
+  const p = palette(t, surface);
+  const page = c.addPage('wishes', A4, p.bg);
+  const top = rubricHeader(c, s, page, {
+    kicker: 'На празднике',
+    title: 'Фото с праздника',
+    deck: 'Вклейте сюда снимки этого вечера и подпишите, кто на них',
+    size: 40,
+    minSize: 22,
+    maxLines: 1,
+    titleMaxH: mm(20),
+    deckSize: 12,
+    deckMaxLines: 1,
+    surface,
+    gapAfter: mm(10),
+  });
   const frame = { x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top - mm(4) };
   for (const box of photoGrid(frame, 4, mm(8))) {
     const photoBox = { ...box, h: box.h - mm(12) };
     c.rect(page, photoBox, t.card, { stroke: { color: t.hairline, width: 0.8 } });
-    tape(page, s, photoBox.x + photoBox.w / 2, photoBox.y, mm(30), -3);
-    c.rect(page, { x: photoBox.x + mm(5), y: photoBox.y + mm(5), w: photoBox.w - mm(10), h: photoBox.h - mm(10) }, undefined, { stroke: { color: t.accent, width: 0.6, dash: [2, 2] } });
-    page.elements.push({ type: 'line', from: { x: box.x, y: box.y + box.h - mm(3) }, to: { x: box.x + box.w, y: box.y + box.h - mm(3) }, color: t.hairline, width: 0.6, dash: [1.5, 2.5] });
+    c.rect(page, { x: photoBox.x + mm(5), y: photoBox.y + mm(5), w: photoBox.w - mm(10), h: photoBox.h - mm(10) }, undefined, { stroke: { color: p.accent, width: 0.6, dash: [2, 2] } });
+    rule(c, s, page, box.x, box.y + box.h - mm(3), box.w, { surface, dash: [1.5, 2.5] });
   }
-  folio(c, s, page, issue);
+  folio(c, s, page, issue, undefined, { surface });
 }
 
 // ---------- Copy built from the answers ----------

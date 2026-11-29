@@ -428,8 +428,39 @@ describe('Cover Me pages of one idea and restraint', () => {
     // Glows are gone: no blurred ellipses anywhere.
     expect(vogue.pages.flatMap((p) => deep(p.elements)).some((e) => e.type === 'ellipse' && e.glow)).toBe(false);
     expect(paths(tender)).toBeGreaterThan(0);
-    // The script face: the editor's signature, the line over the interview opener, the friends' words, two lockups.
+    // The script face: at most 2 places per issue (editor's letter signature and interview opener).
     const scripts = (doc: ReturnType<typeof build>, font: string) => doc.pages.filter((p) => deep(p.elements).some((e) => e.type === 'text' && e.lines.some((l) => l.style.font === font))).length;
-    expect(scripts(vogue, 'greatvibes-400')).toBeLessThanOrEqual(8);
+    expect(scripts(vogue, 'greatvibes-400')).toBeLessThanOrEqual(2);
+    expect(scripts(tender, 'greatvibes-400')).toBeLessThanOrEqual(2);
+  });
+
+  it.each(GLOSSY_STYLES)('keeps script to at most 2 pages, enforces rhythm, and establishes cover line hierarchy (%s)', (style) => {
+    const source = { ...full(), answers: { ...full().answers, hero: { ...full().answers.hero, tone: style } } };
+    const doc = build(source, draft);
+    const theme = themeFor(style, DEEP_RED);
+    expect(doc.pages).toHaveLength(36);
+    // Script font appears on at most 2 pages (editor's letter + interview opener) when distinct from the handwriting face.
+    if (theme.fonts.script !== theme.fonts.hand) {
+      const scriptPages = doc.pages.filter((p) =>
+        deep(p.elements).some((e) => e.type === 'text' && e.lines.some((l) => l.style.font === theme.fonts.script)),
+      );
+      expect(scriptPages.length).toBeLessThanOrEqual(2);
+    }
+    // No two dark/accent colour-field pages sit back-to-back (full-bleed photo pages use t.shadow as fallback bg).
+    const isFullPhoto = (p: (typeof doc.pages)[number]) =>
+      p.kind === 'spread' || p.elements.some((e) => e.type === 'image' && e.box.w >= p.size.w && e.box.h >= p.size.h);
+    const isLoudBg = (p: (typeof doc.pages)[number]) => !isFullPhoto(p) && (p.background === theme.dark || p.background === theme.accent);
+    for (let i = 1; i < doc.pages.length; i++) {
+      expect(isLoudBg(doc.pages[i - 1]!) && isLoudBg(doc.pages[i]!)).toBe(false);
+    }
+    // Cover line hierarchy: the first cover line is noticeably larger than the second.
+    const cover = doc.pages[0]!;
+    const lineSize = (needle: string) => {
+      const el = cover.elements.find((e) => e.type === 'text' && e.lines.some((l) => l.pieces.map((x) => x.text).join('').toLowerCase().includes(needle)));
+      return el?.type === 'text' ? el.lines[0]!.style.size : 0;
+    };
+    const mainSize = lineSize('кофейни') || lineSize('секрет');
+    const secondSize = lineSize('правила');
+    expect(mainSize).toBeGreaterThan(secondSize * 1.3);
   });
 });
