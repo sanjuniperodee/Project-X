@@ -159,7 +159,8 @@ const cases: Array<[string, Product, LayoutSource, Draft]> = [
 const model = defaultPortraitModel();
 for (const [name, product, fixture, draft] of cases) {
   if (only && name !== only) continue;
-  let source = fixture;
+  // --style applies to the stand-in fixture too, not only to the landing source with real photos.
+  let source = style && name === 'glossy' && !photoDir ? { ...fixture, answers: { ...fixture.answers, hero: { ...fixture.answers.hero, tone: style } } } : fixture;
   let media: f.FakeMedia;
   if (photoDir && name === 'glossy') {
     const real = withRealPhotos(fixture, await photoSet(photoDir));
