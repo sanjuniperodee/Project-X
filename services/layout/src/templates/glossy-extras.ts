@@ -1,15 +1,17 @@
 import { luminance } from '../domain/color';
-import { A4, BLEED, mm, type Box, type PhotoRef } from '../domain/document';
-import { label, print, rng } from './glossy-decor';
+import { A4, BLEED, mm, type Box, type PhotoRef, type TextStyle } from '../domain/document';
+import { label, print } from './glossy-decor';
 import {
   balancedColumnBreak,
   BOTTOM,
   CONTENT,
+  fitHeight,
   folio,
   GUTTER,
   kicker,
   MARGIN,
   palette,
+  photoCaption,
   pullQuote,
   rubricHeader,
   rule,
@@ -18,7 +20,7 @@ import {
   type Styles,
   type Surface,
 } from './glossy-kit';
-import { paragraphs, photoGrid, type Composer } from './template';
+import { paragraphs, type Composer } from './template';
 
 /**
  * Cover Me rubrics added for the fuller issue (blitz, close circle, places, family album, the customer's
@@ -239,27 +241,134 @@ export function placesPages(c: Composer, s: Styles, issue: Issue, r: Rubric, pla
   }
 }
 
-/** «Семейный альбом»: the childhood photos that did not go to «Тогда и сейчас». */
-export function albumPage(c: Composer, s: Styles, issue: Issue, r: Rubric, photos: PhotoRef[], surface: Surface = 'tint') {
+/**
+ * «Семейный альбом»: the remaining childhood photos set in a crisp editorial grid (no tilted polaroids),
+ * with 3 deterministic compositions by photo count (2 / 3 / 4+) and captions strictly from the answers.
+ */
+export function albumPage(
+  c: Composer,
+  s: Styles,
+  issue: Issue,
+  r: Rubric,
+  photos: PhotoRef[],
+  surface: Surface = 'tint',
+  meta: { city?: string; note?: string } = {},
+) {
   const t = s.t;
   const p = palette(t, surface);
   const page = c.addPage('album', A4, p.bg);
+  const list = photos.slice(0, 4);
+  const answerDeck = r.deck || [meta.city, issue.birthYear ? `с ${issue.birthYear} года` : ''].filter(Boolean).join(' · ');
   const top = rubricHeader(c, s, page, {
-    kicker: /семейный альбом/i.test(r.title) ? undefined : 'Семейный альбом',
+    kicker: /семейный альбом/i.test(r.title) ? 'Из семейного архива' : 'Семейный альбом',
     title: r.title,
-    deck: r.deck,
+    deck: answerDeck,
     surface,
-    gapAfter: mm(8),
+    size: 44,
+    minSize: 20,
+    maxLines: 2,
+    rule: 'hairline',
+    gapAfter: mm(7),
   });
-  const frame: Box = { x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top - mm(4) };
-  const boxes = photoGrid(frame, photos.length, mm(5));
-  const random = rng(`${issue.hero}:album`);
-  photos.forEach((photo, i) => {
-    const box = boxes[i]!;
-    const w = Math.min(box.w * 0.95, (box.h * 0.95) / 0.86);
-    const ratio = Math.min(1.3, Math.max(0.6, ((box.h * 0.95) / w - 0.195) / 0.89));
-    print(c, s, page, photo, { cx: box.x + box.w / 2, cy: box.y + box.h / 2, w, angle: (i % 2 === 0 ? -1 : 1) * (0.8 + random() * 1), ratio, tape: false, focusY: 0.35 });
-  });
+  const footerH = mm(10);
+  const area: Box = { x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - footerH - top };
+  const gap = mm(4);
+  const isPortrait = (ph: PhotoRef) => ph.height > ph.width * 1.05;
+  const captionText = [meta.city, issue.birthYear, `${issue.hero} · семейный архив`].filter(Boolean).join('  ·  ');
+
+  if (list.length === 1) {
+    // Fallback single album photo: large hero frame + answer caption rail below.
+    const ph = area.h * 0.78;
+    c.image(page, list[0]!, { x: area.x, y: area.y, w: area.w, h: ph }, { focusY: 0.3 });
+    if (meta.note) {
+      pullQuote(c, s, page, meta.note, { x: area.x, y: area.y + ph + mm(5), w: area.w * 0.85, h: area.h - ph - mm(6) }, {
+        surface,
+        rule: 'bar',
+        size: 18,
+        minSize: 10,
+        maxLines: 3,
+        color: p.ink,
+      });
+    }
+  } else if (list.length === 2) {
+    // 2 photos: asymmetric editorial pair — tall/wide lead photo + companion photo + archive numeral / answer note.
+    const [first, second] = list as [PhotoRef, PhotoRef];
+    if (isPortrait(first) || isPortrait(second)) {
+      const leftW = (area.w - gap) * 0.56;
+      const rightW = area.w - leftW - gap;
+      const rightX = area.x + leftW + gap;
+      const noteH = meta.note ? mm(52) : mm(34);
+      const secondH = area.h - noteH - gap;
+      c.image(page, first, { x: area.x, y: area.y, w: leftW, h: area.h }, { focusY: 0.28 });
+      c.image(page, second, { x: rightX, y: area.y, w: rightW, h: secondH }, { focusY: 0.28 });
+      const noteY = area.y + secondH + gap;
+      rule(c, s, page, rightX, noteY + mm(2), rightW, { variant: 'accent', surface });
+      if (meta.note) {
+        if (issue.birthYear) {
+          c.fit(page, issue.birthYear, { font: t.fonts.numeral, size: 22, leading: 1, color: p.accent }, { x: rightX, y: noteY + mm(5), w: rightW, h: mm(9) }, { minSize: 14, maxLines: 1 });
+        }
+        c.fit(
+          page,
+          meta.note,
+          { ...s.lede, size: 15, leading: 1.3, color: p.ink },
+          { x: rightX, y: noteY + (issue.birthYear ? mm(16) : mm(6)), w: rightW, h: noteH - (issue.birthYear ? mm(18) : mm(8)) },
+          { minSize: 9, maxLines: 4, verticalAlign: 'top' },
+        );
+      } else {
+        const yearStr = issue.birthYear || 'Архив';
+        c.fit(page, yearStr, { font: t.fonts.numeral, size: 32, leading: 1, color: p.accent }, { x: rightX, y: noteY + mm(5), w: rightW, h: mm(14) }, { minSize: 16, maxLines: 1 });
+        photoCaption(c, s, page, [meta.city, issue.hero].filter(Boolean).join(' · ') || 'Из личного архива', { x: rightX, y: noteY + mm(20), w: rightW, h: mm(8) }, { surface, credit: true });
+      }
+    } else {
+      const topH = (area.h - gap) * 0.56;
+      const botH = area.h - topH - gap;
+      c.image(page, first, { x: area.x, y: area.y, w: area.w, h: topH }, { focusY: 0.35 });
+      const botW = meta.note ? (area.w - gap) * 0.62 : area.w;
+      c.image(page, second, { x: area.x, y: area.y + topH + gap, w: botW, h: botH }, { focusY: 0.35 });
+      if (meta.note) {
+        const nx = area.x + botW + gap;
+        const nw = area.w - botW - gap;
+        rule(c, s, page, nx, area.y + topH + gap + mm(2), mm(16), { variant: 'accent', surface });
+        c.fit(page, meta.note, { ...s.lede, size: 14, leading: 1.35, color: p.ink }, { x: nx, y: area.y + topH + gap + mm(7), w: nw, h: botH - mm(9) }, { minSize: 9, maxLines: 6, verticalAlign: 'top' });
+      }
+    }
+  } else if (list.length === 3) {
+    // 3 photos: 1 large + 2 small mosaic adapting to the lead photo's orientation.
+    const [first, second, third] = list as [PhotoRef, PhotoRef, PhotoRef];
+    if (isPortrait(first)) {
+      const leftW = (area.w - gap) * 0.56;
+      const rightW = area.w - leftW - gap;
+      const rightX = area.x + leftW + gap;
+      const smallH = (area.h - gap) / 2;
+      c.image(page, first, { x: area.x, y: area.y, w: leftW, h: area.h }, { focusY: 0.28 });
+      c.image(page, second, { x: rightX, y: area.y, w: rightW, h: smallH }, { focusY: 0.3 });
+      c.image(page, third, { x: rightX, y: area.y + smallH + gap, w: rightW, h: smallH }, { focusY: 0.3 });
+    } else {
+      const topH = (area.h - gap) * 0.56;
+      const botH = area.h - topH - gap;
+      const botW = (area.w - gap) / 2;
+      c.image(page, first, { x: area.x, y: area.y, w: area.w, h: topH }, { focusY: 0.35 });
+      c.image(page, second, { x: area.x, y: area.y + topH + gap, w: botW, h: botH }, { focusY: 0.3 });
+      c.image(page, third, { x: area.x + botW + gap, y: area.y + topH + gap, w: botW, h: botH }, { focusY: 0.3 });
+    }
+  } else {
+    // 4 photos: crisp 2×2 editorial album grid with micro index numerals below each frame.
+    const labelH = mm(5.5);
+    const cellW = (area.w - gap) / 2;
+    const cellH = (area.h - gap) / 2;
+    const imgH = cellH - labelH;
+    list.forEach((photo, i) => {
+      const x = area.x + (i % 2) * (cellW + gap);
+      const y = area.y + Math.floor(i / 2) * (cellH + gap);
+      c.image(page, photo, { x, y, w: cellW, h: imgH }, { focusY: 0.3 });
+      photoCaption(c, s, page, `${String(i + 1).padStart(2, '0')}  ·  ${issue.birthYear ? `Архив ${issue.birthYear}+` : 'Из архива'}`, { x, y: y + imgH + mm(1.4), w: cellW, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+    });
+  }
+
+  // Grounded editorial caption bar anchored cleanly above the folio.
+  const footY = A4.h - BOTTOM - footerH + mm(3);
+  rule(c, s, page, MARGIN, footY, CONTENT.w, { surface });
+  photoCaption(c, s, page, captionText, { x: MARGIN, y: footY + mm(2.2), w: CONTENT.w, h: mm(4.5) }, { surface, credit: true, maxLines: 1 });
   folio(c, s, page, issue, undefined, { surface });
 }
 
@@ -313,61 +422,111 @@ export type Poster =
 
 export function posterPage(c: Composer, s: Styles, issue: Issue, poster: Poster, surface: Surface) {
   if (poster.kind === 'quote') return quotePage(c, s, issue, poster, surface);
-  // Manifesto: the three words about the hero, one per line, as large as the page allows.
+  // Manifesto: the three words about the hero, one per line on a strict editorial grid, as large as the page allows.
   const t = s.t;
   const p = palette(t, surface);
   const page = c.addPage('manifesto', A4, p.bg);
   kicker(c, s, page, `${issue.hero} в трёх словах`, { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) }, { surface });
+  rule(c, s, page, MARGIN, TOP + mm(8), CONTENT.w, { variant: 'hairline', surface });
   const words = poster.words.slice(0, 4);
-  const top = TOP + mm(30);
-  const rowH = (A4.h - BOTTOM - mm(10) - top) / words.length;
+  const top = TOP + mm(16);
+  const rowH = (A4.h - BOTTOM - mm(4) - top) / Math.max(words.length, 1);
   words.forEach((word, i) => {
-    c.fit(page, word, { font: i % 2 === 0 ? t.fonts.display : t.fonts.displayItalic, size: 110, leading: 1, color: i % 2 === 0 ? p.ink : p.accent, align: i % 2 === 0 ? 'left' : 'right', uppercase: t.headlineUppercase }, { x: MARGIN, y: top + i * rowH, w: CONTENT.w, h: rowH * 0.9 }, { minSize: 28, maxLines: 1, verticalAlign: 'middle' });
+    const y = top + i * rowH;
+    if (i > 0) rule(c, s, page, MARGIN, y, CONTENT.w, { variant: 'hairline', surface });
+    c.fit(
+      page,
+      word,
+      {
+        font: i % 2 === 0 ? t.fonts.display : t.fonts.displayItalic,
+        size: 112,
+        leading: 0.98,
+        color: i % 2 === 0 ? p.ink : p.accent,
+        align: i % 2 === 0 ? 'left' : 'right',
+        uppercase: t.headlineUppercase,
+        tracking: t.headlineTracking,
+      },
+      { x: MARGIN, y: y + mm(2), w: CONTENT.w, h: rowH - mm(4) },
+      { minSize: 28, maxLines: 1, verticalAlign: 'middle' },
+    );
   });
+  rule(c, s, page, MARGIN, A4.h - BOTTOM - mm(4), CONTENT.w, { variant: 'hairline', surface });
   folio(c, s, page, issue, undefined, { surface });
 }
 
 /**
- * A full-page quote driven by the rhythm plan's surface: editorial centred Didone on quiet/tinted pages,
- * bold typographic poster on dark/accent pages. Uses shared kicker, rule, pullQuote and folio components.
+ * A full-page quote poster driven by quote length and surface:
+ *  - Short quotes (≤4 words): scaled way up (72–86pt) and optically centred vertically as a monumental poster.
+ *  - Medium quotes (5–11 words): classic editorial centred or left-aligned statement optically balanced between grid rules.
+ *  - Long quotes (12+ words): wide left-aligned editorial statement with accent bar and byline.
  */
 export function quotePage(c: Composer, s: Styles, issue: Issue, quote: { text: string; author: string }, surface: Surface) {
   const t = s.t;
   const p = palette(t, surface);
   const page = c.addPage('quote', A4, p.bg);
+  const clean = quote.text.trim().replace(/^[«"]|[»"]$/g, '');
+  const wordCount = clean.split(/\s+/).filter(Boolean).length;
+  const isShort = wordCount <= 4;
+  const isLong = wordCount >= 12;
   const editorial = t.quotes === 'editorial' || surface === 'paper' || surface === 'tint';
+  const align: 'center' | 'left' = isLong ? 'left' : editorial ? 'center' : 'left';
 
-  if (editorial) {
-    const w = CONTENT.w - mm(24);
-    const x = MARGIN + mm(12);
-    kicker(c, s, page, 'Цитата номера', { x, y: mm(70), w, h: mm(5) }, { surface, align: 'center' });
-    pullQuote(c, s, page, quote.text, { x, y: mm(82), w, h: mm(140) }, {
-      surface,
-      author: quote.author,
-      align: 'center',
-      rule: 'center',
-      size: 40,
-      minSize: 18,
-      maxLines: 7,
-      color: p.ink,
-    });
-    folio(c, s, page, issue, undefined, { surface });
-    return;
-  }
+  // Subtle top & bottom framing hairlines anchor the quote page onto the issue's editorial grid.
+  kicker(c, s, page, 'Цитата номера', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) }, { surface, align });
+  rule(c, s, page, MARGIN, TOP + mm(8.5), CONTENT.w, { variant: 'hairline', surface });
+  rule(c, s, page, MARGIN, A4.h - BOTTOM - mm(6), CONTENT.w, { variant: 'hairline', surface });
 
-  kicker(c, s, page, 'Цитата номера', { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(5) }, { surface });
-  c.fit(page, '«', { font: t.fonts.display, size: 180, leading: 1, color: p.accent }, { x: MARGIN - mm(2), y: mm(38), w: mm(60), h: mm(56) }, { minSize: 90, maxLines: 1 });
-  pullQuote(c, s, page, quote.text, { x: MARGIN, y: mm(98), w: CONTENT.w, h: mm(140) }, {
-    surface,
-    author: quote.author,
-    align: 'left',
-    rule: 'none',
-    guillemets: false,
-    size: 44,
-    minSize: 18,
-    maxLines: 8,
+  const x = align === 'center' ? MARGIN + mm(8) : MARGIN;
+  const w = align === 'center' ? CONTENT.w - mm(16) : isLong ? CONTENT.w * 0.9 : CONTENT.w;
+  const zoneTop = TOP + mm(16);
+  const zoneBottom = A4.h - BOTTOM - mm(14);
+  const zoneH = zoneBottom - zoneTop;
+
+  const quoted = `«${clean}»`;
+  const quoteFont = isShort
+    ? t.cover === 'tabloid'
+      ? t.fonts.masthead
+      : editorial
+        ? t.fonts.display
+        : t.fonts.displayItalic
+    : editorial
+      ? t.fonts.serifItalic
+      : t.fonts.displayItalic;
+  const size = isShort ? (editorial ? 76 : 84) : isLong ? (editorial ? 36 : 40) : editorial ? 50 : 56;
+  const minSize = isShort ? 30 : 18;
+  const maxLines = isShort ? 4 : isLong ? 9 : 6;
+  const quoteStyle: TextStyle = {
+    font: quoteFont,
+    size,
+    leading: isShort ? 1.04 : 1.14,
     color: p.ink,
-  });
+    align,
+    uppercase: t.cover === 'tabloid',
+  };
+
+  const maxBoxH = Math.min(zoneH - mm(28), mm(170));
+  const textH = fitHeight(c, quoted, quoteStyle, { x, y: zoneTop, w, h: maxBoxH }, { minSize, maxLines });
+  const ruleGap = mm(9);
+  const authorBlockH = quote.author ? mm(11) : 0;
+  const totalBlockH = ruleGap + textH + authorBlockH;
+
+  // True optical vertical center sits slightly above geometric 50% (0.46) so the composition never feels heavy or low.
+  const blockTop = Math.max(zoneTop, zoneTop + (zoneH - totalBlockH) * 0.46);
+  const tickW = isShort ? mm(26) : mm(22);
+  const tickX = align === 'center' ? A4.w / 2 - tickW / 2 : x;
+  rule(c, s, page, tickX, blockTop, tickW, { variant: 'accent', surface });
+
+  const used = c.fit(page, quoted, quoteStyle, { x, y: blockTop + ruleGap, w, h: maxBoxH }, { minSize, maxLines });
+  if (quote.author) {
+    const byColor = surface === 'dark' || surface === 'accent' ? p.accent : p.muted;
+    c.fit(
+      page,
+      `— ${quote.author}`,
+      { ...s.kicker, size: 8, color: byColor, align },
+      { x, y: blockTop + ruleGap + used + mm(6), w, h: mm(5) },
+      { minSize: 6, maxLines: 1 },
+    );
+  }
   folio(c, s, page, issue, undefined, { surface });
 }
 

@@ -1,6 +1,6 @@
 import { COVER_ME_HEADS, cutoutBand, placeCoverPortrait, type CoverMeStyle, type CoverPortrait } from '@px/portrait';
 import { A4, BLEED, mm, type PhotoRef } from '../domain/document';
-import { barcode, CONTENT, FULL_BLEED, kicker, MARGIN, palette, photoCaption, rule, shade, sideShade, type Issue, type Styles, type Surface } from './glossy-kit';
+import { barcode, CONTENT, fitHeight, FULL_BLEED, kicker, MARGIN, palette, photoCaption, rule, shade, sideShade, TOP, type Issue, type Styles, type Surface } from './glossy-kit';
 import type { Composer } from './template';
 
 /**
@@ -300,68 +300,123 @@ function burst(cx: number, cy: number, outer: number, inner: number, points: num
   return `${parts.join(' ')} Z`;
 }
 
-/** Back cover: the hero's catchphrase as the last word of the issue, on the surface chosen by the rhythm plan. */
+/**
+ * Back cover: composed strictly on the editorial grid (top metadata bar, optically centred hero catchphrase
+ * scaled to word count, and aligned colophon with masthead + QR code or barcode).
+ */
 export function backCover(c: Composer, s: Styles, issue: Issue, phrase: string, closing: string | undefined, issueUrl?: string, surface?: Surface) {
   const t = s.t;
   const resolved: Surface = surface ?? (t.quotes === 'editorial' ? 'paper' : 'dark');
   const p = palette(t, resolved);
   const editorial = t.quotes === 'editorial';
   const page = c.addPage('back', A4, p.bg);
-  const text = phrase ? `«${phrase.replace(/^[«"]|[»"]$/g, '')}»` : (!issue.templateDraft && closing) || 'Продолжение следует';
-  if (t.cover === 'noir') c.rect(page, { x: mm(7), y: mm(7), w: A4.w - mm(14), h: A4.h - mm(14) }, undefined, { stroke: { color: t.accent, width: 0.7 } });
+
+  const clean = phrase ? phrase.trim().replace(/^[«"]|[»"]$/g, '') : '';
+  const text = clean ? `«${clean}»` : (!issue.templateDraft && closing) || 'Продолжение следует';
+  const wordCount = (clean || text).split(/\s+/).filter(Boolean).length;
+  const isShort = wordCount <= 4;
+
+  if (t.cover === 'noir') {
+    c.rect(page, { x: mm(7), y: mm(7), w: A4.w - mm(14), h: A4.h - mm(14) }, undefined, { stroke: { color: t.accent, width: 0.7 } });
+  }
+
+  // Top grid bar: issue line on left, kicker on right, closed by a crisp hairline.
+  const topMeta = [issue.hero, issue.month].filter(Boolean).join('  ·  ');
+  photoCaption(c, s, page, topMeta || t.masthead, { x: MARGIN, y: TOP + mm(0.4), w: CONTENT.w * 0.56, h: mm(4.5) }, { surface: resolved, color: p.isDark ? p.accent : p.muted, credit: true, maxLines: 1 });
+  kicker(c, s, page, phrase ? 'Коронная фраза' : 'Последнее слово', { x: MARGIN + CONTENT.w * 0.56, y: TOP, w: CONTENT.w * 0.44, h: mm(5) }, { surface: resolved, align: 'right' });
+  rule(c, s, page, MARGIN, TOP + mm(8.5), CONTENT.w, { variant: 'hairline', surface: resolved });
+
+  // Middle phrase zone: optically centred (0.46) between the top bar and the colophon rule.
+  const colophonY = A4.h - mm(58);
+  const zoneTop = TOP + mm(15);
+  const zoneBottom = colophonY - mm(8);
+  const zoneH = zoneBottom - zoneTop;
 
   const align = editorial ? 'center' : 'left';
-  const x = editorial ? MARGIN + mm(10) : MARGIN;
-  const w = editorial ? CONTENT.w - mm(20) : CONTENT.w;
-  const topY = editorial ? mm(74) : mm(58);
-  kicker(c, s, page, phrase ? 'Коронная фраза' : 'Последнее слово', { x, y: topY, w, h: mm(5) }, { surface: resolved, align });
-  const ruleW = editorial ? mm(20) : mm(24);
-  const ruleX = editorial ? A4.w / 2 - ruleW / 2 : x;
-  rule(c, s, page, ruleX, topY + mm(10), ruleW, { variant: 'accent', surface: resolved });
+  const x = editorial ? MARGIN + mm(8) : MARGIN;
+  const w = editorial ? CONTENT.w - mm(16) : CONTENT.w;
+  const quoteFont = editorial ? t.fonts.display : t.cover === 'tabloid' ? t.fonts.masthead : t.fonts.displayItalic;
+  const quoteSize = isShort ? (editorial ? 74 : 82) : editorial ? 48 : 56;
+  const quoteStyle = {
+    font: quoteFont,
+    size: quoteSize,
+    leading: isShort ? 1.04 : 1.1,
+    color: p.ink,
+    align,
+    uppercase: t.cover === 'tabloid',
+  } as const;
 
-  const quoteFont = editorial ? t.fonts.display : t.headlineUppercase && t.cover === 'tabloid' ? t.fonts.masthead : t.fonts.displayItalic;
-  const quoteSize = editorial ? 52 : 62;
-  const used = c.fit(
-    page,
-    text,
-    { font: quoteFont, size: quoteSize, leading: 1.06, color: p.ink, align, uppercase: t.cover === 'tabloid' },
-    { x, y: topY + mm(18), w, h: mm(110) },
-    { minSize: 22, maxLines: 5 },
-  );
+  const maxH = Math.min(zoneH - mm(26), mm(140));
+  const textH = fitHeight(c, text, quoteStyle, { x, y: zoneTop, w, h: maxH }, { minSize: 22, maxLines: 5 });
+  const ruleGap = mm(9);
+  const byH = phrase ? mm(11) : 0;
+  const totalH = ruleGap + textH + byH;
+  const blockTop = Math.max(zoneTop, zoneTop + (zoneH - totalH) * 0.46);
+
+  const ruleW = isShort ? mm(26) : mm(22);
+  const ruleX = editorial ? A4.w / 2 - ruleW / 2 : x;
+  rule(c, s, page, ruleX, blockTop, ruleW, { variant: 'accent', surface: resolved });
+
+  const used = c.fit(page, text, quoteStyle, { x, y: blockTop + ruleGap, w, h: maxH }, { minSize: 22, maxLines: 5 });
   if (phrase) {
-    const byY = topY + mm(26) + used;
+    const byY = blockTop + ruleGap + used + mm(6);
     if (editorial) {
-      c.fit(page, issue.hero, { ...s.kicker, color: p.muted, align: 'center', size: 8 }, { x, y: byY, w, h: mm(5) }, { minSize: 6, maxLines: 1 });
+      c.fit(page, `— ${issue.hero}`, { ...s.kicker, color: p.isDark ? p.accent : p.muted, align: 'center', size: 8 }, { x, y: byY, w, h: mm(5) }, { minSize: 6, maxLines: 1 });
     } else {
-      c.fit(page, `— ${issue.hero}`, { ...s.deck, color: p.accent, size: 18 }, { x, y: byY, w, h: mm(10) }, { minSize: 10, maxLines: 1 });
+      c.fit(page, `— ${issue.hero}`, { ...s.deck, color: p.accent, size: 17 }, { x, y: byY, w, h: mm(9) }, { minSize: 10, maxLines: 1 });
     }
   }
 
-  // Colophon: hairline rule, masthead and barcode or QR code.
-  rule(c, s, page, MARGIN, A4.h - mm(60), CONTENT.w, { variant: 'hairline', surface: resolved });
-  c.fit(page, t.masthead, { font: t.fonts.masthead, size: editorial ? 26 : 30, leading: 1, color: p.ink, tracking: editorial ? 3 : Math.min(t.mastheadTracking, 4) }, { x: MARGIN, y: A4.h - mm(40), w: mm(100), h: mm(12) }, { minSize: 14, maxLines: 1 });
-  photoCaption(c, s, page, 'Сделано с любовью · coverme.kz', { x: MARGIN, y: A4.h - mm(25), w: mm(100), h: mm(4) }, { surface: resolved, color: p.isDark ? p.accent : p.muted, credit: true });
+  // Bottom colophon on the grid: strong divider, left masthead + imprint, right QR code or barcode.
+  rule(c, s, page, MARGIN, colophonY, CONTENT.w, { variant: 'strong', surface: resolved });
+  const leftW = mm(84);
+  c.fit(
+    page,
+    t.masthead,
+    { font: t.fonts.masthead, size: editorial ? 26 : 30, leading: 1, color: p.ink, tracking: editorial ? 3 : Math.min(t.mastheadTracking, 4) },
+    { x: MARGIN, y: colophonY + mm(8), w: leftW, h: mm(12) },
+    { minSize: 14, maxLines: 1 },
+  );
+  if (issue.month || issue.occasion) {
+    photoCaption(
+      c,
+      s,
+      page,
+      [issue.occasion, issue.month].filter(Boolean).join('  ·  '),
+      { x: MARGIN, y: colophonY + mm(23), w: leftW, h: mm(4) },
+      { surface: resolved, color: p.ink, credit: true, maxLines: 1 },
+    );
+  }
+  photoCaption(
+    c,
+    s,
+    page,
+    'Сделано с любовью · coverme.kz',
+    { x: MARGIN, y: colophonY + mm(29), w: leftW, h: mm(4) },
+    { surface: resolved, color: p.isDark ? p.accent : p.muted, credit: true, maxLines: 1 },
+  );
 
   if (!issueUrl) {
     if (p.isDark) {
-      c.rect(page, { x: A4.w - MARGIN - mm(32), y: A4.h - mm(46), w: mm(32), h: mm(26) }, '#ffffff');
-      barcode(c, s, page, { x: A4.w - MARGIN - mm(29), y: A4.h - mm(43), w: mm(26), h: mm(16) }, issue.hero, '#000000');
+      c.rect(page, { x: A4.w - MARGIN - mm(32), y: colophonY + mm(8), w: mm(32), h: mm(26) }, '#ffffff');
+      barcode(c, s, page, { x: A4.w - MARGIN - mm(29), y: colophonY + mm(11), w: mm(26), h: mm(16) }, issue.hero, '#000000');
     } else {
-      barcode(c, s, page, { x: A4.w - MARGIN - mm(28), y: A4.h - mm(42), w: mm(26), h: mm(16) }, issue.hero, p.ink);
+      barcode(c, s, page, { x: A4.w - MARGIN - mm(28), y: colophonY + mm(11), w: mm(26), h: mm(16) }, issue.hero, p.ink);
     }
     return;
   }
-  // The online issue: guests scan it at the party, leaf through, and can order one of their own.
-  const box = p.isDark
-    ? { x: A4.w - MARGIN - mm(34), y: A4.h - mm(54), w: mm(34), h: mm(34) }
-    : { x: A4.w - MARGIN - mm(30), y: A4.h - mm(52), w: mm(30), h: mm(30) };
+
+  // Online issue QR code aligned cleanly to the right margin and colophon band.
+  const qrSize = p.isDark ? mm(33) : mm(30);
+  const box = { x: A4.w - MARGIN - qrSize, y: colophonY + mm(6), w: qrSize, h: qrSize };
   if (p.isDark) {
     c.rect(page, box, '#ffffff');
     c.qr(page, { x: box.x + mm(3), y: box.y + mm(3), w: box.w - mm(6), h: box.h - mm(6) }, issueUrl, '#000000');
   } else {
     c.qr(page, box, issueUrl, p.ink);
   }
-  const caption = { x: box.x - mm(64), y: box.y + mm(8), w: mm(58), h: mm(20) };
+  const captionW = Math.min(mm(58), box.x - (MARGIN + leftW) - mm(6));
+  const caption = { x: box.x - captionW - mm(5), y: box.y + mm(7), w: captionW, h: mm(22) };
   const titleUsed = c.fit(
     page,
     'Листайте номер онлайн',
@@ -369,5 +424,11 @@ export function backCover(c: Composer, s: Styles, issue: Issue, phrase: string, 
     caption,
     { minSize: 6, maxLines: 1 },
   );
-  c.fit(page, 'Наведите камеру — и соберите такой же для своего человека', { ...s.folio, color: p.isDark ? p.accent : p.muted, align: 'right', leading: 1.5 }, { ...caption, y: caption.y + titleUsed + mm(1.5), h: mm(10) }, { minSize: 5, maxLines: 2 });
+  c.fit(
+    page,
+    'Наведите камеру — и соберите такой же для своего человека',
+    { ...s.folio, color: p.isDark ? p.accent : p.muted, align: 'right', leading: 1.5 },
+    { ...caption, y: caption.y + titleUsed + mm(1.8), h: mm(11) },
+    { minSize: 5, maxLines: 2 },
+  );
 }

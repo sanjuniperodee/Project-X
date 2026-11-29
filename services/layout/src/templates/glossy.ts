@@ -7,8 +7,8 @@ import type { Flowable, FontMetrics, Story } from '../domain/text';
 import { backCover, coverPage, type CoverLine } from './glossy-covers';
 import { numbersCollage, tastesCollage, wordsCollage } from './glossy-collage';
 import { puzzlePage, puzzleWords, quizPage, quizQuestions } from './glossy-games';
-import { hasFigure, print, printHeight, rng, scriptWord, tilt, verticalType } from './glossy-decor';
-import { airyPhotoPage, bagPage, bigWord, factsPage, listItems, photoBoothPage, playlist, playlistPage } from './glossy-features';
+import { hasFigure, print, printHeight, rng, scriptWord, tilt } from './glossy-decor';
+import { airyPhotoPage, bagPage, bigWord, factsPage, listItems, playlist, playlistPage } from './glossy-features';
 import { albumPage, blitzPage, heroLetterPages, peoplePages, placesPages, posterPage, spreadPages, type Person, type Place, type Poster } from './glossy-extras';
 import {
   balancedColumnBreak,
@@ -598,15 +598,28 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
     thenNow: (index) => {
       const r = rubric(issue, 'thenNow', { title: 'Тогда и сейчас' });
       mark(r.title, 'Из семейного альбома');
-      const album = childhood.filter((p) => !c.isUsed(p)).slice(1, 5);
-      const willAlbum = album.length >= 2 && !dropped.has('album');
-      const slot = rhythm.next({ kind: 'then-now', surfaces: ['paper', 'tint'], density: 'airy', device: 'prints', nextPreferred: willAlbum ? 'tint' : nextPreferredAfter(index) });
-      thenAndNowPage(c, s, issue, r, childhood[0]!, nextPortrait() ?? coverPhoto, m.text('interview', 'childhood'), slot.surface);
+      const freeChildhood = childhood.filter((p) => !c.isUsed(p));
+      const willAlbum = freeChildhood.length >= 3 && !dropped.has('album');
+      const nowPhoto = nextPortrait();
+      // When no separate album page will follow (2 childhood photos, or album dropped), use 2–3 childhood photos on then-now itself.
+      const thenPhotos = willAlbum ? freeChildhood.slice(0, 1) : freeChildhood.slice(0, 3);
+      const device = !nowPhoto ? 'childhood-hero' : thenPhotos.length >= 2 ? 'then-now-triptych' : 'split-halves';
+      const slot = rhythm.next({ kind: 'then-now', surfaces: ['paper', 'tint'], density: 'airy', device, nextPreferred: willAlbum ? 'tint' : nextPreferredAfter(index) });
+      thenAndNowPage(c, s, issue, r, thenPhotos, nowPhoto, m.text('interview', 'childhood'), m.text('hero', 'city'), slot.surface);
       // The other childhood photos get a page of their own instead of going to the photo story.
       const remainingAlbum = childhood.filter((p) => !c.isUsed(p)).slice(0, 4);
       if (remainingAlbum.length >= 2 && !dropped.has('album')) {
-        const albumSlot = rhythm.next({ kind: 'album', surfaces: ['tint', 'paper'], density: 'airy', device: 'photo-grid', nextPreferred: nextPreferredAfter(index) });
-        albumPage(c, s, issue, rubric(issue, 'album', { title: 'Семейный альбом', deck: '' }), remainingAlbum, albumSlot.surface);
+        const albumSlot = rhythm.next({ kind: 'album', surfaces: ['tint', 'paper'], density: 'airy', device: 'album-grid', nextPreferred: nextPreferredAfter(index) });
+        const albumNote = m.text('interview', 'touches') || m.text('blitz', 'bestGift') || '';
+        albumPage(
+          c,
+          s,
+          issue,
+          rubric(issue, 'album', { title: 'Семейный альбом', deck: '' }),
+          remainingAlbum,
+          albumSlot.surface,
+          { city: m.text('hero', 'city'), note: albumNote },
+        );
         rendered.push('album');
       }
     },
@@ -1354,43 +1367,152 @@ function horoscopePage(c: Composer, s: Styles, issue: Issue, r: { title: string;
   folio(c, s, page, issue, undefined, { surface });
 }
 
-function thenAndNowPage(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, then: PhotoRef, now: PhotoRef | undefined, story: string, surface: Surface = 'paper') {
+/**
+ * «Тогда и сейчас»: 3 deterministic editorial compositions by childhood photo count and current portrait availability
+ * (no tilted polaroids, no half-empty bottom):
+ *  - 1 childhood + current portrait: split-page full-bleed Then|Now halves with big year numerals + full-width story band.
+ *  - 2–3 childhood + current portrait (when no separate album page): asymmetric triptych/grid pairing childhood with now.
+ *  - No current portrait: childhood-led full-width editorial with oversized birth-year numeral and scaled story.
+ */
+function thenAndNowPage(
+  c: Composer,
+  s: Styles,
+  issue: Issue,
+  r: { title: string; deck: string },
+  thenPhotos: PhotoRef[],
+  now: PhotoRef | undefined,
+  story: string,
+  city: string,
+  surface: Surface = 'paper',
+) {
   const t = s.t;
   const p = palette(t, surface);
   const page = c.addPage('then-now', A4, p.bg);
   const sameAsDefault = r.title.trim().toLowerCase() === 'тогда и сейчас';
+  const eventYear = /^(\d{4})-/.exec(issue.eventDate)?.[1];
+  const spanDeck = r.deck || (issue.birthYear && eventYear ? `${issue.birthYear} — ${eventYear}${city ? ` · ${city}` : ''}` : city);
   const top = rubricHeader(c, s, page, {
     kicker: sameAsDefault ? 'Из семейного альбома' : 'Тогда и сейчас',
     title: r.title,
-    deck: r.deck,
+    deck: spanDeck,
     surface,
-    size: 46,
-    minSize: 22,
+    size: 44,
+    minSize: 20,
     maxLines: 2,
-    gapAfter: mm(8),
+    gapAfter: mm(6),
   });
-  // One calm album moment in the issue: two prints side by side, gently angled towards each other, without tape or stickers.
-  const w = (CONTENT.w - GUTTER) / 2 + mm(3);
-  const ratio = Math.min(1.36, ((A4.h - BOTTOM - top - (story ? mm(44) : mm(8))) / w - 0.255) / 0.89);
-  const photoH = printHeight(then, w, true, ratio);
-  const prints = [
-    { photo: then, label: 'Тогда', cx: MARGIN + w / 2 - mm(1), angle: -2 },
-    { photo: now, label: 'Сейчас', cx: A4.w - MARGIN - w / 2 + mm(1), angle: 2 },
-  ];
-  for (const b of prints) {
-    if (!b.photo) continue;
-    print(c, s, page, b.photo, { cx: b.cx, cy: top + photoH / 2 + mm(2), w, angle: b.angle, caption: b.label, ratio, tape: false });
+
+  const cleanStory = story.trim();
+  const shortStory = cleanStory.length > 0 && cleanStory.length <= 95;
+  // Reserve a grounded bottom band that matches the copy length so there is never an empty void below.
+  const bottomBandH = cleanStory ? (shortStory ? mm(44) : mm(56)) : mm(15);
+  const visualBottom = A4.h - BOTTOM - bottomBandH - mm(6);
+  const visualH = Math.max(mm(110), visualBottom - top);
+  const thenYear = issue.birthYear || '';
+  const nowYear = eventYear || '';
+
+  if (now && thenPhotos.length === 1) {
+    // Variant 1: Split-page full-bleed Then | Now halves with big year numerals.
+    const spineGap = mm(1.6);
+    const halfW = (A4.w + 2 * BLEED - spineGap) / 2;
+    const leftBox: Box = { x: -BLEED, y: top, w: halfW, h: visualH };
+    const rightBox: Box = { x: -BLEED + halfW + spineGap, y: top, w: halfW, h: visualH };
+    c.image(page, thenPhotos[0]!, leftBox, { focusY: 0.28 });
+    c.image(page, now, rightBox, { focusY: 0.28 });
+    // Soft bottom shade across both halves so the big numerals & «Тогда / Сейчас» labels read crisply over any photo.
+    shade(c, s, page, top + visualH - mm(54), top + visualH, 0.72, 'up');
+    // Re-draw crisp center spine hairline over the shade so the two halves read as distinct panels.
+    c.rect(page, { x: A4.w / 2 - spineGap / 2, y: top, w: spineGap, h: visualH }, p.bg);
+
+    const numY = top + visualH - mm(26);
+    const lblY = top + visualH - mm(34);
+    const halfTextW = A4.w / 2 - MARGIN - mm(5);
+    c.fit(page, 'Тогда', { ...s.caption, size: 8, color: t.onPhoto, tracking: 1.6, uppercase: false }, { x: MARGIN, y: lblY, w: halfTextW, h: mm(5) }, { minSize: 6.5, maxLines: 1 });
+    c.fit(page, thenYear || 'Тогда', { font: t.fonts.numeral, size: thenYear ? 48 : 34, leading: 1, color: t.onPhoto }, { x: MARGIN, y: numY, w: halfTextW, h: mm(20) }, { minSize: 22, maxLines: 1 });
+
+    const rightTextX = A4.w / 2 + mm(5);
+    c.fit(page, 'Сейчас', { ...s.caption, size: 8, color: t.onPhoto, tracking: 1.6, uppercase: false, align: 'right' }, { x: rightTextX, y: lblY, w: halfTextW, h: mm(5) }, { minSize: 6.5, maxLines: 1 });
+    c.fit(page, nowYear || 'Сейчас', { font: t.fonts.numeral, size: nowYear ? 48 : 34, leading: 1, color: t.onPhoto, align: 'right' }, { x: rightTextX, y: numY, w: halfTextW, h: mm(20) }, { minSize: 22, maxLines: 1 });
+  } else if (now && thenPhotos.length >= 2) {
+    // Variant 2: 2–3 childhood photos paired with current portrait in an editorial split triptych.
+    const gap = mm(4);
+    const leftW = (CONTENT.w - gap) * 0.46;
+    const rightW = CONTENT.w - leftW - gap;
+    const rightX = MARGIN + leftW + gap;
+    const capH = mm(12);
+    const photosH = visualH - capH;
+    const count = Math.min(thenPhotos.length, 2);
+    const cellH = (photosH - gap * (count - 1)) / count;
+    thenPhotos.slice(0, 2).forEach((ph, i) => {
+      c.image(page, ph, { x: MARGIN, y: top + i * (cellH + gap), w: leftW, h: cellH }, { focusY: 0.28 });
+    });
+    c.image(page, now, { x: rightX, y: top, w: rightW, h: photosH }, { focusY: 0.28 });
+    // Aligned numeral/label strip beneath both columns.
+    const capY = top + photosH + mm(2.5);
+    c.fit(page, thenYear ? `${thenYear} · Тогда` : 'Тогда', { font: t.fonts.numeral, size: 17, leading: 1, color: p.accent }, { x: MARGIN, y: capY, w: leftW, h: mm(8) }, { minSize: 11, maxLines: 1 });
+    c.fit(page, nowYear ? `${nowYear} · Сейчас` : 'Сейчас', { font: t.fonts.numeral, size: 17, leading: 1, color: p.ink, align: 'right' }, { x: rightX, y: capY, w: rightW, h: mm(8) }, { minSize: 11, maxLines: 1 });
+  } else {
+    // Variant 3: Childhood-only editorial (no spare current portrait).
+    const gap = mm(4);
+    const capH = mm(16);
+    const photosH = visualH - capH;
+    if (thenPhotos.length === 1) {
+      c.image(page, thenPhotos[0]!, { x: -BLEED, y: top, w: A4.w + 2 * BLEED, h: photosH }, { focusY: 0.3 });
+    } else if (thenPhotos.length === 2) {
+      const colW = (CONTENT.w - gap) / 2;
+      c.image(page, thenPhotos[0]!, { x: MARGIN, y: top, w: colW, h: photosH }, { focusY: 0.28 });
+      c.image(page, thenPhotos[1]!, { x: MARGIN + colW + gap, y: top, w: colW, h: photosH }, { focusY: 0.28 });
+    } else {
+      const leftW = (CONTENT.w - gap) * 0.56;
+      const rightW = CONTENT.w - leftW - gap;
+      const smallH = (photosH - gap) / 2;
+      c.image(page, thenPhotos[0]!, { x: MARGIN, y: top, w: leftW, h: photosH }, { focusY: 0.28 });
+      c.image(page, thenPhotos[1]!, { x: MARGIN + leftW + gap, y: top, w: rightW, h: smallH }, { focusY: 0.3 });
+      c.image(page, thenPhotos[2]!, { x: MARGIN + leftW + gap, y: top + smallH + gap, w: rightW, h: smallH }, { focusY: 0.3 });
+    }
+    const barY = top + photosH + mm(3);
+    c.fit(page, thenYear || 'Тогда', { font: t.fonts.numeral, size: 30, leading: 1, color: p.accent }, { x: MARGIN, y: barY, w: mm(54), h: mm(11) }, { minSize: 16, maxLines: 1 });
+    photoCaption(c, s, page, ['Тогда', city, issue.hero].filter(Boolean).join('  ·  '), { x: MARGIN + mm(56), y: barY + mm(4), w: CONTENT.w - mm(56), h: mm(5) }, { surface, align: 'right', credit: true, maxLines: 1 });
   }
-  if (story) {
-    const textTop = top + photoH + mm(12);
-    renderPullQuote(c, s, page, story, { x: MARGIN, y: textTop, w: CONTENT.w * 0.85, h: A4.h - BOTTOM - textTop }, {
+
+  // Grounded bottom editorial band: scaled story quote or clean two-column archive footer.
+  const bandY = visualBottom + mm(5);
+  rule(c, s, page, MARGIN, bandY, CONTENT.w, { variant: 'hairline', surface });
+  if (cleanStory) {
+    const railW = mm(34);
+    const storyX = MARGIN + railW + GUTTER;
+    const storyW = CONTENT.w - railW - GUTTER;
+    const storyH = A4.h - BOTTOM - (bandY + mm(5));
+    c.fit(page, 'Из детства', { ...s.label, color: p.accent }, { x: MARGIN, y: bandY + mm(5), w: railW, h: mm(5) }, { minSize: 5.5, maxLines: 1 });
+    if (thenYear && nowYear) {
+      c.fit(page, `${Number(nowYear) - Number(thenYear)} лет спустя`, { ...s.caption, size: 6.5, color: p.muted, uppercase: false }, { x: MARGIN, y: bandY + mm(11), w: railW, h: mm(5) }, { minSize: 5.5, maxLines: 1 });
+    }
+    renderPullQuote(c, s, page, cleanStory, { x: storyX, y: bandY + mm(4), w: storyW, h: storyH }, {
       surface,
-      rule: 'bar',
-      size: s.deck.size * 1.15,
-      minSize: 10,
-      maxLines: 5,
+      rule: 'none',
+      size: shortStory ? 24 : 18,
+      minSize: 11,
+      maxLines: shortStory ? 3 : 5,
       color: p.ink,
     });
+    rule(c, s, page, MARGIN, A4.h - BOTTOM, CONTENT.w, { variant: 'hairline', surface });
+  } else {
+    photoCaption(
+      c,
+      s,
+      page,
+      ['Тогда', thenYear, city].filter(Boolean).join('  ·  '),
+      { x: MARGIN, y: bandY + mm(3.5), w: CONTENT.w / 2, h: mm(5) },
+      { surface, credit: true, maxLines: 1 },
+    );
+    photoCaption(
+      c,
+      s,
+      page,
+      ['Сейчас', issue.month || nowYear].filter(Boolean).join('  ·  '),
+      { x: MARGIN + CONTENT.w / 2, y: bandY + mm(3.5), w: CONTENT.w / 2, h: mm(5) },
+      { surface, align: 'right', credit: true, maxLines: 1 },
+    );
   }
   folio(c, s, page, issue, undefined, { surface });
 }
@@ -1527,17 +1649,358 @@ function friendEntries(c: Composer): Friend[] {
   });
 }
 
+/** Renders a friend's name + relation byline and returns the y coordinate below it. */
+function friendByline(
+  c: Composer,
+  s: Styles,
+  page: Page,
+  friend: Friend,
+  box: { x: number; y: number; w: number },
+  surface: Surface,
+  options: { nameScale?: number; maxLines?: number; oneWord?: boolean } = {},
+): number {
+  const p = palette(s.t, surface);
+  let y = box.y;
+  const nameSize = s.author.size * (options.nameScale ?? 1.15);
+  const nameH = c.fit(
+    page,
+    friend.author,
+    { ...s.author, size: nameSize, color: p.ink },
+    { x: box.x, y, w: box.w, h: mm(14) },
+    { minSize: 10, maxLines: options.maxLines ?? 2 },
+  );
+  y += nameH + mm(1.4);
+  const sub = [friend.relation, options.oneWord && friend.oneWord ? `«${friend.oneWord}»` : ''].filter(Boolean).join('  ·  ');
+  if (sub) {
+    const relH = c.fit(
+      page,
+      sub,
+      { ...s.label, color: p.accent },
+      { x: box.x, y, w: box.w, h: mm(5) },
+      { minSize: 5.5, maxLines: 1 },
+    );
+    y += relH + mm(2.8);
+  }
+  return y;
+}
+
+/**
+ * «Говорят друзья»: deterministic editorial variants by friend count, story length, and photos:
+ *  - 1 friend → full portrait-led feature page (`friendFeaturePage`).
+ *  - 2 friends (fits on one page) → two full-width stacked editorial bands (alternating photo/rail sides) with scaled copy and pull-quote wish.
+ *  - 3 friends (fits on one page) → 1+2 photo-led layout (when ≥2 have photos) or 3 stacked horizontal editorial bands (text-led).
+ *  - 4+ friends → strict 2-column editorial grid (2×2, 2×3, or 2×4) with rectangular photos, strong bylines, and balanced continuation pages.
+ */
 function friendsPages(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, friends: Friend[], rhythm: RhythmPlan, nextPreferred: Surface) {
+  if (friends.length === 1) {
+    friendFeaturePage(c, s, issue, friends[0]!, 0, rhythm, nextPreferred);
+    return;
+  }
   const t = s.t;
   const colW = (CONTENT.w - GUTTER) / 2;
-  const avatar = mm(16);
+
+  const styledFlowables = (friend: Friend, surface: Surface, scale = 1, includeWish = true): Flowable[] => {
+    const p = palette(t, surface);
+    const bodyStyle: TextStyle = {
+      ...s.body,
+      size: s.body.size * scale,
+      leading: scale >= 1.15 ? 1.42 : s.body.leading,
+      color: p.ink,
+    };
+    const wishStyle: TextStyle = { ...s.wish, size: s.wish.size * Math.min(scale, 1.18), color: p.accent };
+    return [
+      ...paragraphs(friend.story).map((par) => ({ text: par, style: bodyStyle })),
+      ...(includeWish && friend.wish ? [{ text: `«${friend.wish}»`, style: wishStyle, spaceBefore: 4 }] : []),
+    ];
+  };
+
+  /** Picks the largest readable body scale so short stories fill their allotted height cleanly. */
+  const fitFlowables = (friend: Friend, surface: Surface, width: number, maxH: number, scales: number[], includeWish = true): Flowable[] => {
+    const chosen = scales.find((k) => c.measure(styledFlowables(friend, surface, k, includeWish), width) <= maxH) ?? scales.at(-1)!;
+    return styledFlowables(friend, surface, chosen, includeWish);
+  };
+
+  /** Draws a single editorial page for 2 or 3 friends (returns true if rendered, false if too tall for one page). */
+  const renderTwoOrThree = (group: Friend[], firstPage: boolean, pageNextPref: Surface): boolean => {
+    const previewHeights = group.map((f) => mm(24) + c.measure(styledFlowables(f, 'paper', 1), colW));
+    const sumH = previewHeights.reduce((a, b) => a + b, 0);
+    const estAvail = A4.h - BOTTOM - (firstPage ? TOP + mm(34) : TOP + mm(18));
+    if (sumH > estAvail * 1.45) return false;
+
+    const withPhotos = group.filter((f) => f.photos.some((ph) => !c.isUsed(ph))).length;
+    const device = group.length === 2 ? 'friends-stacked' : withPhotos >= 2 ? 'friends-1plus2' : 'friends-bands';
+    const surface = rhythm.next({ kind: 'friends', surfaces: ['paper', 'tint'], density: 'airy', device, nextPreferred: pageNextPref }).surface;
+    const p = palette(t, surface);
+    const page = c.addPage('friends', A4, p.bg);
+    const top = firstPage
+      ? rubricHeader(c, s, page, {
+          kicker: 'Инсайды',
+          title: r.title,
+          deck: r.deck,
+          surface,
+          size: 46,
+          minSize: 22,
+          maxLines: 1,
+          titleMaxH: mm(26),
+          deckMaxLines: 1,
+          rule: 'hairline',
+          gapAfter: mm(7),
+        })
+      : rubricHeader(c, s, page, { title: r.title, surface, continuation: true, rule: 'hairline', gapAfter: mm(7) });
+    const available = A4.h - BOTTOM - top;
+
+    if (group.length === 2) {
+      const bandGap = mm(9);
+      const rowH = (available - bandGap) / 2;
+      group.forEach((friend, i) => {
+        const y0 = top + i * (rowH + bandGap);
+        if (i > 0) rule(c, s, page, MARGIN, y0 - bandGap / 2, CONTENT.w, { variant: 'hairline', surface });
+        const fresh = friend.photos.filter((ph) => !c.isUsed(ph));
+        const flip = i % 2 === 1;
+        if (fresh.length > 0) {
+          const pw = CONTENT.w * 0.42;
+          const px = flip ? A4.w - MARGIN - pw : MARGIN;
+          const tx = flip ? MARGIN : MARGIN + pw + mm(8);
+          const tw = CONTENT.w - pw - mm(8);
+          if (fresh.length >= 2 && rowH >= mm(90)) {
+            const phGap = mm(3);
+            const ph = (rowH - phGap) / 2;
+            c.image(page, fresh[0]!, { x: px, y: y0, w: pw, h: ph }, { focusY: 0.28 });
+            c.image(page, fresh[1]!, { x: px, y: y0 + ph + phGap, w: pw, h: ph }, { focusY: 0.28 });
+          } else {
+            c.image(page, fresh[0]!, { x: px, y: y0, w: pw, h: rowH }, { focusY: 0.28 });
+          }
+          const ty = friendByline(c, s, page, friend, { x: tx, y: y0 + mm(1), w: tw }, surface, { nameScale: 1.35, oneWord: Boolean(!friend.wish) });
+          const wishH = friend.wish ? Math.min(mm(30), rowH * 0.3) : 0;
+          const storyMaxH = y0 + rowH - ty - (wishH ? wishH + mm(4) : mm(2));
+          const flow = fitFlowables(friend, surface, tw, storyMaxH, [1.35, 1.22, 1.12, 1.02, 0.92], !wishH);
+          c.text(page, flow, { x: tx, y: ty, w: tw, h: storyMaxH });
+          if (friend.wish) {
+            renderPullQuote(c, s, page, friend.wish, { x: tx, y: y0 + rowH - wishH, w: tw, h: wishH }, {
+              surface,
+              rule: 'bar',
+              size: 16,
+              minSize: 10,
+              maxLines: 3,
+            });
+          }
+        } else {
+          // Photo-less friend in 2-friend stacked layout: editorial numeral + byline rail on one side, large story + pull-quote wish on the other.
+          const railW = CONTENT.w * 0.3;
+          const rx = flip ? A4.w - MARGIN - railW : MARGIN;
+          const tx = flip ? MARGIN : MARGIN + railW + mm(8);
+          const tw = CONTENT.w - railW - mm(8);
+          c.fit(page, String(i + 1).padStart(2, '0'), { font: t.fonts.numeral, size: 36, leading: 1, color: p.accent }, { x: rx, y: y0, w: railW, h: mm(15) }, { minSize: 18, maxLines: 1 });
+          const afterBy = friendByline(c, s, page, friend, { x: rx, y: y0 + mm(17), w: railW }, surface, { nameScale: 1.25 });
+          if (friend.oneWord) {
+            rule(c, s, page, rx, afterBy + mm(2), mm(16), { variant: 'accent', surface });
+            c.fit(page, friend.oneWord, { font: t.fonts.displayItalic, size: 22, leading: 1.05, color: p.accent }, { x: rx, y: afterBy + mm(6), w: railW, h: mm(14) }, { minSize: 12, maxLines: 2 });
+          }
+          const wishH = friend.wish ? Math.min(mm(30), rowH * 0.3) : 0;
+          const storyMaxH = rowH - (wishH ? wishH + mm(4) : mm(2));
+          const flow = fitFlowables(friend, surface, tw, storyMaxH, [1.45, 1.3, 1.18, 1.06, 0.95], !wishH);
+          c.text(page, flow, { x: tx, y: y0 + mm(1), w: tw, h: storyMaxH });
+          if (friend.wish) {
+            renderPullQuote(c, s, page, friend.wish, { x: tx, y: y0 + rowH - wishH, w: tw, h: wishH }, {
+              surface,
+              rule: 'bar',
+              size: 16,
+              minSize: 10,
+              maxLines: 3,
+            });
+          }
+        }
+      });
+      rule(c, s, page, MARGIN, A4.h - BOTTOM, CONTENT.w, { variant: 'hairline', surface });
+      folio(c, s, page, issue, undefined, { surface });
+      return true;
+    }
+
+    // 3 friends: 1+2 composition when ≥2 friends have photos; otherwise 3 stacked horizontal editorial bands.
+    if (withPhotos >= 2) {
+      // Lead with the friend who has a photo and the longest story so the wider top band carries the richest text.
+      const leadIndex = group.reduce((best, f, idx) => {
+        const hasPh = f.photos.some((ph) => !c.isUsed(ph));
+        const bestHasPh = group[best]!.photos.some((ph) => !c.isUsed(ph));
+        if (hasPh && !bestHasPh) return idx;
+        if (hasPh === bestHasPh && f.story.length > group[best]!.story.length) return idx;
+        return best;
+      }, 0);
+      const lead = group[leadIndex]!;
+      const rest = group.filter((_, idx) => idx !== leadIndex);
+      const leadH = available * 0.43;
+      const pw = CONTENT.w * 0.43;
+      const leadPhoto = lead.photos.find((ph) => !c.isUsed(ph));
+      if (leadPhoto) {
+        c.image(page, leadPhoto, { x: MARGIN, y: top, w: pw, h: leadH }, { focusY: 0.28 });
+        const ltx = MARGIN + pw + mm(7);
+        const ltw = CONTENT.w - pw - mm(7);
+        const lty = friendByline(c, s, page, lead, { x: ltx, y: top, w: ltw }, surface, { nameScale: 1.25 });
+        const leadFlow = fitFlowables(lead, surface, ltw, top + leadH - lty, [1.2, 1.1, 1.0, 0.92]);
+        c.text(page, leadFlow, { x: ltx, y: lty, w: ltw, h: top + leadH - lty });
+      } else {
+        const lty = friendByline(c, s, page, lead, { x: MARGIN, y: top, w: CONTENT.w }, surface, { nameScale: 1.3 });
+        const leadFlow = fitFlowables(lead, surface, CONTENT.w, top + leadH - lty, [1.3, 1.18, 1.08, 0.96]);
+        c.text(page, leadFlow, { x: MARGIN, y: lty, w: CONTENT.w, h: top + leadH - lty });
+      }
+
+      const rowY = top + leadH + mm(8);
+      rule(c, s, page, MARGIN, rowY - mm(4), CONTENT.w, { variant: 'hairline', surface });
+      const remH = A4.h - BOTTOM - rowY;
+      // Vertical divider between the two lower columns.
+      c.line(page, { x: MARGIN + colW + GUTTER / 2, y: rowY }, { x: MARGIN + colW + GUTTER / 2, y: A4.h - BOTTOM - mm(2) }, p.rule, 0.5);
+      const photoH = Math.min(mm(50), remH * 0.44);
+      rest.forEach((friend, i) => {
+        const cx = MARGIN + i * (colW + GUTTER);
+        const photo = friend.photos.find((ph) => !c.isUsed(ph));
+        let ty = rowY;
+        if (photo) {
+          c.image(page, photo, { x: cx, y: rowY, w: colW, h: photoH }, { focusY: 0.28 });
+          ty = rowY + photoH + mm(4);
+        } else {
+          // Photo-less companion column: clean accent rule + big oneWord callout so both lower columns have balanced weight.
+          rule(c, s, page, cx, rowY + mm(1), mm(18), { variant: 'accent', surface });
+          if (friend.oneWord) {
+            c.fit(page, friend.oneWord, { font: t.fonts.displayItalic, size: 28, leading: 1, color: p.accent }, { x: cx, y: rowY + mm(5), w: colW, h: mm(14) }, { minSize: 16, maxLines: 1 });
+            ty = rowY + mm(21);
+          } else {
+            ty = rowY + mm(6);
+          }
+        }
+        ty = friendByline(c, s, page, friend, { x: cx, y: ty, w: colW }, surface, { nameScale: 1.12 });
+        const boxH = A4.h - BOTTOM - ty;
+        const stFlow = fitFlowables(friend, surface, colW, boxH, [1.28, 1.16, 1.06, 0.96, 0.88]);
+        c.text(page, stFlow, { x: cx, y: ty, w: colW, h: boxH });
+      });
+      folio(c, s, page, issue, undefined, { surface });
+      return true;
+    }
+
+    // 3 friends, text-led: 3 stacked full-width editorial bands.
+    const bandGap = mm(7);
+    const rowH = (available - bandGap * 2) / 3;
+    const railW = CONTENT.w * 0.3;
+    const tx = MARGIN + railW + mm(7);
+    const tw = CONTENT.w - railW - mm(7);
+    group.forEach((friend, i) => {
+      const y0 = top + i * (rowH + bandGap);
+      if (i > 0) rule(c, s, page, MARGIN, y0 - bandGap / 2, CONTENT.w, { variant: 'hairline', surface });
+      const photo = friend.photos.find((ph) => !c.isUsed(ph));
+      if (photo) {
+        const ph = Math.min(rowH - mm(2), railW * 0.9);
+        c.image(page, photo, { x: MARGIN, y: y0, w: railW, h: ph }, { focusY: 0.28 });
+        const byY = friendByline(c, s, page, friend, { x: tx, y: y0, w: tw }, surface, { nameScale: 1.15 });
+        const flow = fitFlowables(friend, surface, tw, y0 + rowH - byY, [1.55, 1.4, 1.25, 1.12, 1.0, 0.9]);
+        c.text(page, flow, { x: tx, y: byY, w: tw, h: y0 + rowH - byY });
+      } else {
+        c.fit(page, String(i + 1).padStart(2, '0'), { font: t.fonts.numeral, size: 26, leading: 1, color: p.accent }, { x: MARGIN, y: y0, w: railW, h: mm(10) }, { minSize: 14, maxLines: 1 });
+        friendByline(c, s, page, friend, { x: MARGIN, y: y0 + mm(11.5), w: railW }, surface, { nameScale: 1.18, oneWord: true });
+        const flow = fitFlowables(friend, surface, tw, rowH - mm(4), [1.65, 1.5, 1.38, 1.25, 1.12, 1.0]);
+        c.text(page, flow, { x: tx, y: y0 + mm(1), w: tw, h: rowH - mm(2) });
+      }
+    });
+    rule(c, s, page, MARGIN, A4.h - BOTTOM, CONTENT.w, { variant: 'hairline', surface });
+    folio(c, s, page, issue, undefined, { surface });
+    return true;
+  };
+
+  /** Renders a strict 2-column editorial grid of 4–8 friends on one page when their stories fit. */
+  const renderGridPage = (group: Friend[], firstPage: boolean, pageNextPref: Surface): boolean => {
+    const rows = Math.ceil(group.length / 2);
+    const estAvail = A4.h - BOTTOM - (firstPage ? TOP + mm(34) : TOP + mm(18));
+    const cellGap = mm(6);
+    const cellH = (estAvail - cellGap * (rows - 1)) / rows;
+    const fitsAll = group.every((f) => {
+      const hasPh = f.photos.some((ph) => !c.isUsed(ph));
+      const headReserve = hasPh ? mm(28) : mm(19);
+      return c.measure(styledFlowables(f, 'paper', 0.9), colW) <= cellH - headReserve;
+    });
+    if (!fitsAll) return false;
+
+    const surface = rhythm.next({ kind: 'friends', surfaces: ['paper', 'tint'], density: 'dense', device: 'friends-grid', nextPreferred: pageNextPref }).surface;
+    const p = palette(t, surface);
+    const page = c.addPage('friends', A4, p.bg);
+    const top = firstPage
+      ? rubricHeader(c, s, page, {
+          kicker: 'Инсайды',
+          title: r.title,
+          deck: r.deck,
+          surface,
+          size: 46,
+          minSize: 22,
+          maxLines: 1,
+          titleMaxH: mm(26),
+          deckMaxLines: 1,
+          gapAfter: mm(7),
+        })
+      : rubricHeader(c, s, page, { title: r.title, surface, continuation: true, gapAfter: mm(6) });
+
+    const avail = A4.h - BOTTOM - top;
+    const rowH = (avail - cellGap * (rows - 1)) / rows;
+    group.forEach((friend, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = MARGIN + col * (colW + GUTTER);
+      const y = top + row * (rowH + cellGap);
+      rule(c, s, page, x, y, colW, { variant: 'hairline', surface });
+      const photo = friend.photos.find((ph) => !c.isUsed(ph));
+      let ty = y + mm(3.5);
+      if (photo) {
+        const thumbW = Math.min(mm(26), colW * 0.34);
+        const thumbH = Math.min(mm(28), rowH * 0.34);
+        c.image(page, photo, { x, y: ty, w: thumbW, h: thumbH }, { focusY: 0.25 });
+        const bx = x + thumbW + mm(4);
+        const bw = colW - thumbW - mm(4);
+        const byEnd = friendByline(c, s, page, friend, { x: bx, y: ty, w: bw }, surface, { nameScale: 1.0, oneWord: true });
+        ty = Math.max(ty + thumbH, byEnd) + mm(3);
+      } else {
+        ty = friendByline(c, s, page, friend, { x, y: ty, w: colW }, surface, { nameScale: 1.05, oneWord: true });
+      }
+      const rem = y + rowH - ty - mm(1);
+      const flow = fitFlowables(friend, surface, colW, rem, [1.32, 1.2, 1.1, 1.0, 0.92, 0.88]);
+      c.text(page, flow, { x, y: ty, w: colW, h: rem });
+    });
+    folio(c, s, page, issue, undefined, { surface });
+    return true;
+  };
+
+  // Try structured editorial compositions first: 2–3 on one page, or 4–8 in a crisp 2-column grid (single or paginated).
+  if (friends.length <= 3) {
+    if (renderTwoOrThree(friends, true, nextPreferred)) return;
+  } else if (friends.length <= 8 && renderGridPage(friends, true, nextPreferred)) {
+    return;
+  } else if (friends.length >= 4) {
+    // Paginate into clean 4-per-page grids, handling remainders of 1/2/3 with dedicated compositions when stories fit.
+    const canChunk = friends.every((f) => c.measure(styledFlowables(f, 'paper', 0.92), colW) <= mm(88));
+    if (canChunk) {
+      let idx = 0;
+      while (idx < friends.length) {
+        const left = friends.length - idx;
+        const take = left === 5 ? 3 : left === 6 ? 3 : Math.min(4, left);
+        const group = friends.slice(idx, idx + take);
+        const isFirst = idx === 0;
+        const chunkNextPref = idx + take < friends.length ? 'paper' : nextPreferred;
+        if (group.length === 1) {
+          friendFeaturePage(c, s, issue, group[0]!, idx, rhythm, chunkNextPref);
+        } else if (group.length <= 3) {
+          renderTwoOrThree(group, isFirst, chunkNextPref);
+        } else {
+          renderGridPage(group, isFirst, chunkNextPref);
+        }
+        idx += take;
+      }
+      return;
+    }
+  }
+
+  // Fallback for very long essays by multiple friends: balanced two-column magazine flow with rectangular photos & strong bylines.
   let page: Page | undefined;
   let surface: Surface = 'paper';
   let col = 0;
   let y = 0;
   let top = 0;
   const open = (first: boolean) => {
-    surface = rhythm.next({ kind: 'friends', surfaces: ['paper', 'tint'], density: 'dense', device: 'columns', nextPreferred }).surface;
+    surface = rhythm.next({ kind: 'friends', surfaces: ['paper', 'tint'], density: 'dense', device: 'friends-columns', nextPreferred }).surface;
     const p = palette(t, surface);
     page = c.addPage('friends', A4, p.bg);
     top = first
@@ -1546,14 +2009,15 @@ function friendsPages(c: Composer, s: Styles, issue: Issue, r: { title: string; 
           title: r.title,
           deck: r.deck,
           surface,
-          size: 50,
-          minSize: 24,
+          size: 46,
+          minSize: 22,
           maxLines: 1,
           titleMaxH: mm(26),
           deckMaxLines: 1,
-          gapAfter: mm(8),
+          rule: 'hairline',
+          gapAfter: mm(7),
         })
-      : TOP;
+      : rubricHeader(c, s, page, { title: r.title, surface, continuation: true, gapAfter: mm(6) });
     col = 0;
     y = top;
   };
@@ -1566,133 +2030,87 @@ function friendsPages(c: Composer, s: Styles, issue: Issue, r: { title: string; 
       open(false);
     }
   };
-
-  const blockFlowables = (friend: Friend): Flowable[] => [
-    ...paragraphs(friend.story).map((par) => ({ text: par, style: s.body })),
-    ...(friend.wish ? [{ text: `«${friend.wish}»`, style: s.wish, spaceBefore: 4 }] : []),
-  ];
-  // Balance the columns when everything fits on the first page.
-  const heights = friends.map((f) => mm(31) + c.measure(blockFlowables(f), colW));
-  const total = heights.reduce((a, b) => a + b, 0);
-
   open(true);
   const available = A4.h - BOTTOM - top;
-
-  // Compact editorial spread for 2–3 friends when their stories fit comfortably on one page:
-  // real rectangular photos instead of tiny avatars, filling the page instead of leaving the bottom empty.
-  const allHavePhotos = friends.length >= 2 && friends.length <= 3 && friends.every((f) => f.photos.some((p) => !c.isUsed(p)));
-  if (allHavePhotos && total <= available * 1.15) {
-    if (friends.length === 2) {
-      const rowH = (available - mm(8)) / 2;
-      const pw = CONTENT.w * 0.44;
-      friends.forEach((friend, i) => {
-        const y0 = top + i * (rowH + mm(8));
-        if (i > 0) c.line(page!, { x: MARGIN, y: y0 - mm(4) }, { x: A4.w - MARGIN, y: y0 - mm(4) }, t.hairline, 0.6);
-        const photo = friend.photos.find((p) => !c.isUsed(p))!;
-        const flip = i % 2 === 1;
-        const px = flip ? A4.w - MARGIN - pw : MARGIN;
-        const tx = flip ? MARGIN : MARGIN + pw + GUTTER;
-        const tw = CONTENT.w - pw - GUTTER;
-        c.image(page!, photo, { x: px, y: y0, w: pw, h: rowH }, { focusY: 0.3 });
-        let ty = y0 + mm(2);
-        const nameH = c.fit(page!, friend.author, { ...s.author, size: s.author.size * 1.25 }, { x: tx, y: ty, w: tw, h: mm(14) }, { minSize: 11, maxLines: 2 });
-        ty += nameH + mm(1.5);
-        if (friend.relation) ty += c.fit(page!, friend.relation, { ...s.label, color: t.accent }, { x: tx, y: ty, w: tw, h: mm(4.5) }, { minSize: 5.5, maxLines: 1 }) + mm(4);
-        const flow = blockFlowables(friend);
-        c.text(page!, flow, { x: tx, y: ty, w: tw, h: y0 + rowH - ty });
-      });
-      folio(c, s, page!, issue);
-      return;
-    }
-    // 3 friends: lead friend across the top (photo left, story right), two friends in columns below.
-    const [lead, second, third] = friends as [Friend, Friend, Friend];
-    const leadH = available * 0.44;
-    const pw = CONTENT.w * 0.44;
-    const leadPhoto = lead.photos.find((p) => !c.isUsed(p))!;
-    c.image(page!, leadPhoto, { x: MARGIN, y: top, w: pw, h: leadH }, { focusY: 0.3 });
-    const ltx = MARGIN + pw + GUTTER;
-    const ltw = CONTENT.w - pw - GUTTER;
-    let lty = top + mm(1);
-    lty += c.fit(page!, lead.author, { ...s.author, size: s.author.size * 1.2 }, { x: ltx, y: lty, w: ltw, h: mm(13) }, { minSize: 11, maxLines: 2 }) + mm(1.5);
-    if (lead.relation) lty += c.fit(page!, lead.relation, { ...s.label, color: t.accent }, { x: ltx, y: lty, w: ltw, h: mm(4.5) }, { minSize: 5.5, maxLines: 1 }) + mm(3.5);
-    const leadStory = c.story(blockFlowables(lead), ltw);
-    c.flow(page!, leadStory, [{ x: ltx, y: lty, w: ltw, h: top + leadH - lty }]);
-
-    const rowY = top + leadH + mm(7);
-    c.line(page!, { x: MARGIN, y: rowY - mm(3.5) }, { x: A4.w - MARGIN, y: rowY - mm(3.5) }, t.hairline, 0.6);
-    const remH = A4.h - BOTTOM - rowY;
-    const photoH = Math.min(mm(54), remH * 0.48);
-    [second, third].forEach((friend, i) => {
-      const cx = MARGIN + i * (colW + GUTTER);
-      const photo = friend.photos.find((p) => !c.isUsed(p))!;
-      c.image(page!, photo, { x: cx, y: rowY, w: colW, h: photoH }, { focusY: 0.3 });
-      let ty = rowY + photoH + mm(4);
-      ty += c.fit(page!, friend.author, { ...s.author, size: s.author.size * 1.1 }, { x: cx, y: ty, w: colW, h: mm(12) }, { minSize: 10, maxLines: 2 }) + mm(1.5);
-      if (friend.relation) ty += c.fit(page!, friend.relation, { ...s.label, color: t.accent }, { x: cx, y: ty, w: colW, h: mm(4.5) }, { minSize: 5.5, maxLines: 1 }) + mm(3.5);
-      const st = c.story(blockFlowables(friend), colW);
-      c.flow(page!, st, [{ x: cx, y: ty, w: colW, h: A4.h - BOTTOM - ty }]);
-    });
-    folio(c, s, page!, issue);
-    return;
-  }
-
+  const heights = friends.map((f) => mm(32) + c.measure(styledFlowables(f, surface, 1), colW));
+  const total = heights.reduce((a, b) => a + b, 0);
   let placedHeight = 0;
   friends.forEach((friend, index) => {
     if (col === 0 && placedHeight > 0 && total <= available * 2 && placedHeight + heights[index]! / 2 > total / 2) nextColumn();
     placedHeight += heights[index]!;
     const textX = () => MARGIN + col * (colW + GUTTER);
-    // Header: avatar, name, relation. Keep it with at least a few lines of the story.
-    if (A4.h - BOTTOM - y < mm(40)) nextColumn();
-    const p = palette(t, surface);
-    const headerTop = y;
+    if (A4.h - BOTTOM - y < mm(44)) nextColumn();
     const photo = friend.photos.find((ph) => !c.isUsed(ph));
-    const nameX = photo ? textX() + avatar + mm(4) : textX();
-    if (photo) c.image(page!, photo, { x: textX(), y: headerTop, w: avatar, h: avatar }, { shape: 'circle', focusY: 0.3 });
-    const nameH = c.fit(page!, friend.author, { ...s.author, color: p.ink }, { x: nameX, y: headerTop + mm(1), w: colW - (nameX - textX()), h: mm(12) }, { minSize: 10, maxLines: 2 });
-    if (friend.relation) c.fit(page!, friend.relation, { ...s.label, color: p.accent }, { x: nameX, y: headerTop + nameH + mm(2), w: colW - (nameX - textX()), h: mm(4) }, { minSize: 5, maxLines: 1 });
-    y = headerTop + Math.max(photo ? avatar : 0, nameH + mm(7)) + mm(4);
-
-    const story = c.story(blockFlowables(friend), colW);
+    if (photo) {
+      const thumbW = mm(22);
+      const thumbH = mm(25);
+      c.image(page!, photo, { x: textX(), y, w: thumbW, h: thumbH }, { focusY: 0.25 });
+      const byEnd = friendByline(c, s, page!, friend, { x: textX() + thumbW + mm(4), y, w: colW - thumbW - mm(4) }, surface, { nameScale: 1.05 });
+      y = Math.max(y + thumbH, byEnd) + mm(3);
+    } else {
+      y = friendByline(c, s, page!, friend, { x: textX(), y, w: colW }, surface, { nameScale: 1.08 });
+    }
+    const story = c.story(styledFlowables(friend, surface, 1), colW);
     while (!story.done) {
       const used = c.flow(page!, story, [{ x: textX(), y, w: colW, h: A4.h - BOTTOM - y }]);
       y += used;
       if (!story.done) nextColumn();
     }
-    rule(c, s, page!, textX(), y + mm(5), mm(14), { variant: 'accent', surface, thickness: 1.2 });
+    rule(c, s, page!, textX(), y + mm(5), mm(16), { variant: 'accent', surface, thickness: 1.1 });
     y += mm(11);
   });
   folio(c, s, page!, issue, undefined, { surface });
 }
 
-/** One friend, one page: a big photo, their story in large type and the wish as a shared pull quote. */
+/**
+ * One friend, one page — 4 deterministic compositions chosen from photo count, story length, and reading index:
+ *  - F1 (≥2 unused photos): asymmetric editorial diptych on top + scaled story & pull-quote wish below.
+ *  - F2 (1 photo + short story or odd index): full-height 50/50 vertical split (portrait rail beside full-height story column).
+ *  - F3 (1 photo + medium/long story, even index): top full-bleed editorial portrait sized to story length + byline + story + pull quote.
+ *  - F4 (no photo): bold typographic opener with optional one-word side rail, drop cap, large scaled story, and bottom pull quote.
+ */
 function friendFeaturePage(c: Composer, s: Styles, issue: Issue, friend: Friend, index: number, rhythm: RhythmPlan, nextPreferred?: Surface) {
   const t = s.t;
-  const photo = friend.photos.find((ph) => !c.isUsed(ph));
-  // Alternate between a side-by-side framed portrait and a top-bleed editorial portrait.
-  const pasted = Boolean(photo) && index % 2 === 1 && t.portraitShape !== 'circle';
+  const freshPhotos = friend.photos.filter((ph) => !c.isUsed(ph));
+  const shortStory = friend.story.trim().length <= 185;
+  const variant: 'diptych' | 'split' | 'bleed' | 'type' =
+    freshPhotos.length >= 2
+      ? 'diptych'
+      : freshPhotos.length === 1
+        ? shortStory || index % 2 === 1
+          ? 'split'
+          : 'bleed'
+        : 'type';
+
   const surface = rhythm.next({
     kind: 'friends',
-    surfaces: pasted ? ['tint', 'paper'] : ['paper', 'tint'],
+    surfaces: variant === 'split' || variant === 'type' ? ['tint', 'paper'] : ['paper', 'tint'],
     density: 'airy',
-    device: pasted ? 'friend-split' : 'friend-bleed',
+    device: `friend-${variant}`,
     nextPreferred,
   }).surface;
   const p = palette(t, surface);
   const page = c.addPage('friends', A4, p.bg);
-  let top = TOP;
-  if (photo && pasted) {
-    const w = mm(96);
-    const h = w * 1.12;
-    c.image(page, photo, { x: MARGIN, y: TOP, w, h }, { focusY: 0.25 });
-    const x = MARGIN + w + mm(10);
-    const bw = A4.w - MARGIN - x;
-    const headEnd = rubricHeader(c, s, page, {
+
+  const storyFlow = (k: number): Flowable[] =>
+    paragraphs(friend.story).map((par) => ({ text: par, style: { ...s.lede, size: s.lede.size * k, leading: 1.42, color: p.ink } }));
+
+  // Variant F2: Full-height vertical split (photo fills one half cleanly from TOP to BOTTOM; story & wish fill the other half).
+  if (variant === 'split') {
+    const flip = index % 2 === 1;
+    const photoW = CONTENT.w * 0.48;
+    const textW = CONTENT.w - photoW - mm(9);
+    const photoX = flip ? A4.w - MARGIN - photoW : MARGIN;
+    const textX = flip ? MARGIN : MARGIN + photoW + mm(9);
+    c.image(page, freshPhotos[0]!, { x: photoX, y: TOP, w: photoW, h: CONTENT.h }, { focusY: 0.25 });
+
+    let ty = rubricHeader(c, s, page, {
       kicker: friend.relation || 'Инсайд',
       title: friend.author,
-      x,
-      y: TOP + mm(8),
-      w: bw,
-      size: 34,
+      x: textX,
+      y: TOP + mm(2),
+      w: textW,
+      size: 36,
       minSize: 18,
       maxLines: 3,
       titleMaxH: mm(34),
@@ -1701,105 +2119,268 @@ function friendFeaturePage(c: Composer, s: Styles, issue: Issue, friend: Friend,
       gapAfter: mm(6),
     });
     if (friend.oneWord) {
-      c.fit(page, `${issue.hero} одним словом:`, { ...s.label, color: p.muted }, { x, y: headEnd, w: bw, h: mm(4) }, { minSize: 5, maxLines: 1 });
-      c.fit(page, friend.oneWord, { font: t.fonts.displayItalic, size: 32, leading: 1.05, color: p.accent }, { x, y: headEnd + mm(5.5), w: bw, h: mm(20) }, { minSize: 16, maxLines: 2 });
+      c.fit(page, `${issue.hero} одним словом`, { ...s.label, color: p.muted }, { x: textX, y: ty, w: textW, h: mm(4.5) }, { minSize: 5.5, maxLines: 1 });
+      const wordH = c.fit(page, friend.oneWord, { font: t.fonts.displayItalic, size: 28, leading: 1.05, color: p.accent }, { x: textX, y: ty + mm(5), w: textW, h: mm(16) }, { minSize: 15, maxLines: 2 });
+      ty += mm(5) + wordH + mm(5);
+      rule(c, s, page, textX, ty, textW, { variant: 'hairline', surface });
+      ty += mm(7);
     }
-    top = TOP + h + mm(12);
-  } else if (photo && t.portraitShape === 'circle') {
-    const d = mm(106);
-    c.image(page, photo, { x: (A4.w - d) / 2, y: TOP, w: d, h: d }, { shape: 'circle', focusY: 0.3 });
-    if (friend.oneWord) {
-      c.fit(page, friend.oneWord, { font: t.fonts.displayItalic, size: 22, leading: 1, color: p.accent, align: 'center' }, { x: MARGIN, y: TOP + d + mm(3), w: CONTENT.w, h: mm(9) }, { minSize: 12, maxLines: 1 });
+
+    const wishH = friend.wish ? mm(46) : 0;
+    const storyRoom = A4.h - BOTTOM - ty - (wishH ? wishH + mm(8) : mm(6));
+    const scales = [2.0, 1.8, 1.62, 1.45, 1.3, 1.18, 1.08, 0.98, 0.9];
+    const scale = scales.find((k) => c.measure(storyFlow(k), textW) <= storyRoom) ?? 0.85;
+    const measured = c.measure(storyFlow(scale), textW);
+    const storyY = measured < storyRoom * 0.65 ? ty + (storyRoom - measured) * 0.36 : ty;
+    const story = c.story(storyFlow(scale), textW);
+    c.flow(page, story, [{ x: textX, y: storyY, w: textW, h: A4.h - BOTTOM - storyY - (wishH ? wishH + mm(6) : 0) }]);
+
+    if (friend.wish) {
+      renderPullQuote(c, s, page, friend.wish, { x: textX, y: A4.h - BOTTOM - wishH, w: textW, h: wishH }, {
+        surface,
+        rule: 'bar',
+        size: 19,
+        minSize: 11,
+        maxLines: 4,
+      });
+    } else {
+      rule(c, s, page, textX, A4.h - BOTTOM, textW, { variant: 'hairline', surface });
     }
-    top = TOP + d + mm(friend.oneWord ? 15 : 10);
-  } else if (photo) {
-    const h = mm(134);
-    c.image(page, photo, { x: -BLEED, y: -BLEED, w: A4.w + 2 * BLEED, h: h + BLEED }, { focusY: 0.3 });
-    if (friend.oneWord) {
-      shade(c, s, page, h - mm(54), h, 0.5, 'up');
-      c.fit(page, friend.oneWord, { font: t.fonts.displayItalic, size: 36, leading: 1, color: t.onPhoto, align: 'right' }, { x: A4.w - MARGIN - mm(110), y: h - mm(22), w: mm(110), h: mm(16) }, { minSize: 16, maxLines: 1 });
+    folio(c, s, page, issue, undefined, { surface });
+    while (!story.done) {
+      const nextSurface = rhythm.next({ kind: 'friends', surfaces: ['paper', 'tint'], density: 'dense', device: 'friends-columns', nextPreferred }).surface;
+      const next = c.addPage('friends', A4, palette(t, nextSurface).bg);
+      c.flow(next, story, [CONTENT]);
+      folio(c, s, next, issue, undefined, { surface: nextSurface });
     }
-    top = h + mm(10);
+    return;
   }
-  let textTop = top;
-  if (!pasted) {
+
+  // Variants F1 (diptych), F3 (full-bleed top), F4 (typographic no-photo).
+  let textTop = TOP;
+  if (variant === 'diptych') {
+    const gap = mm(4);
+    const photoH = shortStory ? mm(136) : mm(116);
+    const leftW = (CONTENT.w - gap) * 0.57;
+    const rightW = CONTENT.w - leftW - gap;
+    c.image(page, freshPhotos[0]!, { x: MARGIN, y: TOP, w: leftW, h: photoH }, { focusY: 0.25 });
+    c.image(page, freshPhotos[1]!, { x: MARGIN + leftW + gap, y: TOP, w: rightW, h: photoH }, { focusY: 0.28 });
     textTop = rubricHeader(c, s, page, {
-      kicker: friend.relation ? `Инсайд · ${friend.relation}` : 'Инсайд',
+      kicker: [friend.relation || 'Инсайд', friend.oneWord ? `Одним словом: ${friend.oneWord}` : ''].filter(Boolean).join('  ·  '),
       title: friend.author,
-      y: top,
-      size: photo ? 36 : 48,
+      y: TOP + photoH + mm(8),
+      size: 36,
       minSize: 20,
       maxLines: 2,
-      titleMaxH: mm(26),
+      titleMaxH: mm(24),
+      rule: 'hairline',
       surface,
       gapAfter: mm(6),
     });
-  }
-  // The wish is a clean editorial pull quote at the foot of the page; the story is set as large as the room above it allows.
-  const quoteH = friend.wish ? mm(42) : 0;
-  const noteH = quoteH;
-  const room = A4.h - BOTTOM - textTop - (quoteH ? quoteH + mm(6) : 0);
-  const set = (k: number): Flowable[] => paragraphs(friend.story).map((par) => ({ text: par, style: { ...s.lede, size: s.lede.size * k, color: p.ink } }));
-  const scales = friend.wish ? [1.5, 1.35, 1.2, 1.08] : [2.1, 1.85, 1.65, 1.5, 1.35, 1.2, 1.08];
-  const scale = scales.find((k) => c.measure(set(k), CONTENT.w) <= room - (friend.wish ? 0 : mm(14))) ?? 0.92;
-  const measured = c.measure(set(scale), CONTENT.w);
-  let storyY = textTop;
-  if (!friend.wish && measured < room * 0.72) {
-    rule(c, s, page, MARGIN, textTop, CONTENT.w, { surface });
-    storyY = textTop + (room - measured) * 0.42;
-    rule(c, s, page, MARGIN, A4.h - BOTTOM, CONTENT.w, { surface });
-  }
-  const story = c.story(set(scale), CONTENT.w);
-  c.flow(page, story, [{ x: MARGIN, y: storyY, w: CONTENT.w, h: A4.h - BOTTOM - storyY - (noteH ? noteH + mm(6) : 0) }]);
-  if (friend.wish) {
-    renderPullQuote(c, s, page, friend.wish, { x: MARGIN, y: A4.h - BOTTOM - quoteH, w: CONTENT.w * 0.85, h: quoteH }, {
+  } else if (variant === 'bleed') {
+    const photoH = friend.story.length > 360 ? mm(120) : mm(136);
+    c.image(page, freshPhotos[0]!, { x: -BLEED, y: -BLEED, w: A4.w + 2 * BLEED, h: photoH + BLEED }, { focusY: 0.28 });
+    textTop = rubricHeader(c, s, page, {
+      kicker: [friend.relation ? `Инсайд · ${friend.relation}` : 'Инсайд', friend.oneWord ? `Одним словом: ${friend.oneWord}` : ''].filter(Boolean).join('  ·  '),
+      title: friend.author,
+      y: photoH + mm(9),
+      size: 36,
+      minSize: 20,
+      maxLines: 2,
+      titleMaxH: mm(24),
+      rule: 'short',
       surface,
-      rule: 'bar',
-      size: 20,
-      minSize: 12,
-      maxLines: 4,
+      gapAfter: mm(6),
+    });
+  } else {
+    textTop = rubricHeader(c, s, page, {
+      kicker: friend.relation ? `Инсайд · ${friend.relation}` : 'Инсайд',
+      title: friend.author,
+      y: TOP,
+      size: 50,
+      minSize: 24,
+      maxLines: 2,
+      titleMaxH: mm(34),
+      rule: 'strong',
+      surface,
+      gapAfter: mm(9),
     });
   }
+
+  const wishH = friend.wish ? mm(40) : 0;
+  const room = A4.h - BOTTOM - textTop - (wishH ? wishH + mm(7) : mm(4));
+
+  // On typographic no-photo pages with `oneWord`, place a structured side rail beside the story.
+  const hasRail = variant === 'type' && Boolean(friend.oneWord);
+  const railW = hasRail ? mm(44) : 0;
+  const storyX = hasRail ? MARGIN + railW + mm(8) : MARGIN;
+  const storyW = hasRail ? CONTENT.w - railW - mm(8) : CONTENT.w;
+
+  if (hasRail) {
+    c.fit(page, `${issue.hero} одним словом`, { ...s.label, color: p.muted }, { x: MARGIN, y: textTop + mm(1), w: railW, h: mm(4.5) }, { minSize: 5.5, maxLines: 1 });
+    c.fit(page, friend.oneWord, { font: t.fonts.displayItalic, size: 30, leading: 1.05, color: p.accent }, { x: MARGIN, y: textTop + mm(7), w: railW, h: mm(22) }, { minSize: 14, maxLines: 2 });
+    rule(c, s, page, MARGIN, textTop + mm(32), mm(18), { variant: 'accent', surface });
+  }
+
+  const scales = variant === 'type'
+    ? [2.6, 2.3, 2.0, 1.8, 1.6, 1.45, 1.3, 1.15, 1.0]
+    : friend.wish
+      ? [1.8, 1.6, 1.45, 1.32, 1.2, 1.1, 1.0]
+      : [2.1, 1.85, 1.65, 1.5, 1.35, 1.2, 1.08];
+  const scale = scales.find((k) => c.measure(storyFlow(k), storyW) <= room - mm(4)) ?? 0.92;
+  const rawFlow = storyFlow(scale);
+  const measured = c.measure(rawFlow, storyW);
+  const storyY = measured < room * 0.65 ? textTop + (room - measured) * 0.36 : textTop;
+
+  const baseFrame: Box = { x: storyX, y: storyY, w: storyW, h: A4.h - BOTTOM - storyY - (wishH ? wishH + mm(7) : 0) };
+  const cap = variant === 'type' ? withDropCap(c, s, page, rawFlow, baseFrame) : { flowables: rawFlow, frame: baseFrame };
+  const story = c.story(cap.flowables, cap.frame.w);
+  c.flow(page, story, [cap.frame]);
+
+  if (friend.wish) {
+    renderPullQuote(c, s, page, friend.wish, { x: MARGIN, y: A4.h - BOTTOM - wishH, w: CONTENT.w * 0.88, h: wishH }, {
+      surface,
+      rule: 'bar',
+      size: 21,
+      minSize: 12,
+      maxLines: 3,
+    });
+  } else {
+    rule(c, s, page, MARGIN, A4.h - BOTTOM, CONTENT.w, { variant: 'hairline', surface });
+  }
   folio(c, s, page, issue, undefined, { surface });
-  // A very long story continues on the next page.
   while (!story.done) {
-    const nextSurface = rhythm.next({ kind: 'friends', surfaces: ['paper', 'tint'], density: 'dense', device: 'columns', nextPreferred }).surface;
+    const nextSurface = rhythm.next({ kind: 'friends', surfaces: ['paper', 'tint'], density: 'dense', device: 'friends-columns', nextPreferred }).surface;
     const next = c.addPage('friends', A4, palette(t, nextSurface).bg);
     c.flow(next, story, [CONTENT]);
     folio(c, s, next, issue, undefined, { surface: nextSurface });
   }
 }
 
+/**
+ * «Глазами друзей» essay: 2 deterministic variants by copy length and photo availability:
+ *  - Short essay (≤560 chars): editorial feature opener with scaled lede, optional verbatim side pull-quote rail, and full-bleed photo (or framed typographic page if no photo).
+ *  - Long essay (>560 chars): balanced two-column magazine essay with drop cap and optional closing photo.
+ */
 function essayPages(c: Composer, s: Styles, issue: Issue, section: { heading: string; body: string }, photo: PhotoRef | undefined, rhythm: RhythmPlan, nextPreferred: Surface) {
   const t = s.t;
-  const width = CONTENT.w * 0.82;
-  const style: TextStyle = { ...s.lede, size: s.lede.size * 1.15, leading: 1.5, paragraphSpacing: 8 };
-  const story = c.story(paragraphs(section.body).map((par) => ({ text: par, style })), width);
+  const paras = paragraphs(section.body);
+  const shortEssay = section.body.trim().length <= 560;
+  // Extract a verbatim «guillemet» quote if the essay contains one (never invented copy).
+  const verbatimQuote = /«([^»]{22,120})»/.exec(section.body)?.[1];
+
+  if (shortEssay) {
+    const surface = rhythm.next({ kind: 'article', surfaces: ['paper', 'tint'], density: 'airy', device: photo ? 'essay-photo' : 'essay-framed', nextPreferred }).surface;
+    const p = palette(t, surface);
+    const page = c.addPage('article', A4, p.bg);
+    const top = rubricHeader(c, s, page, {
+      kicker: 'Очерк · Говорят друзья',
+      title: section.heading,
+      size: 46,
+      minSize: 22,
+      maxLines: 2,
+      titleMaxH: mm(30),
+      rule: 'short',
+      surface,
+      gapAfter: mm(7),
+    });
+
+    if (photo) {
+      const hasRail = Boolean(verbatimQuote);
+      const textW = hasRail ? CONTENT.w * 0.58 : CONTENT.w * 0.88;
+      const maxTextH = mm(94);
+      const makeFlow = (k: number): Flowable[] => paras.map((par) => ({ text: par, style: { ...s.lede, size: s.lede.size * k, leading: 1.46, color: p.ink, paragraphSpacing: 7 } }));
+      const scale = [1.22, 1.12, 1.02, 0.94].find((k) => c.measure(makeFlow(k), textW) <= maxTextH) ?? 0.88;
+      const cap = withDropCap(c, s, page, makeFlow(scale), { x: MARGIN, y: top, w: textW, h: maxTextH });
+      const story = c.story(cap.flowables, cap.frame.w);
+      const used = c.flow(page, story, [cap.frame]) + (cap.frame.y - top);
+      if (hasRail && verbatimQuote) {
+        const rx = MARGIN + textW + mm(8);
+        const rw = CONTENT.w - textW - mm(8);
+        renderPullQuote(c, s, page, verbatimQuote, { x: rx, y: top, w: rw, h: Math.max(used, mm(52)) }, {
+          surface,
+          rule: 'bar',
+          size: 16,
+          minSize: 10,
+          maxLines: 5,
+        });
+      }
+      const photoTop = Math.min(A4.h - mm(112), Math.max(top + used + mm(9), A4.h * 0.44));
+      c.image(page, photo, { x: -BLEED, y: photoTop, w: A4.w + 2 * BLEED, h: A4.h - photoTop + BLEED }, { focusY: 0.3 });
+      shade(c, s, page, A4.h - mm(36), A4.h + BLEED, 0.58, 'up');
+      const pageNum = c.pages.length;
+      const capAlign = pageNum % 2 === 0 ? ('right' as const) : ('left' as const);
+      photoCaption(c, s, page, `Из личного архива ${issue.name.gen}`, { x: MARGIN, y: A4.h - mm(17.5), w: CONTENT.w, h: mm(4.5) }, { surface: 'photo', align: capAlign, credit: true, maxLines: 1 });
+      folio(c, s, page, issue, undefined, { surface: 'photo' });
+      return;
+    }
+
+    // No photo: framed editorial page with scaled-up lede and verbatim quote below.
+    const textW = CONTENT.w * 0.86;
+    const quoteH = verbatimQuote ? mm(46) : 0;
+    const room = A4.h - BOTTOM - top - (quoteH ? quoteH + mm(10) : mm(8));
+    const makeFlow = (k: number): Flowable[] => paras.map((par) => ({ text: par, style: { ...s.lede, size: s.lede.size * k, leading: 1.48, color: p.ink, paragraphSpacing: 9 } }));
+    const scale = [1.55, 1.4, 1.28, 1.15, 1.05].find((k) => c.measure(makeFlow(k), textW) <= room) ?? 0.96;
+    const cap = withDropCap(c, s, page, makeFlow(scale), { x: MARGIN, y: top + mm(2), w: textW, h: room });
+    const story = c.story(cap.flowables, cap.frame.w);
+    c.flow(page, story, [cap.frame]);
+    if (verbatimQuote) {
+      renderPullQuote(c, s, page, verbatimQuote, { x: MARGIN, y: A4.h - BOTTOM - quoteH, w: CONTENT.w * 0.86, h: quoteH }, {
+        surface,
+        rule: 'bar',
+        size: 22,
+        minSize: 13,
+        maxLines: 3,
+      });
+    } else {
+      rule(c, s, page, MARGIN, A4.h - BOTTOM, CONTENT.w, { variant: 'hairline', surface });
+    }
+    folio(c, s, page, issue, undefined, { surface });
+    return;
+  }
+
+  // Longer essay: two balanced magazine columns across as many pages as needed.
+  const colW = (CONTENT.w - GUTTER) / 2;
   let first = true;
-  while (!story.done) {
-    const surface = rhythm.next({ kind: 'article', surfaces: ['paper', 'tint'], density: 'airy', device: 'essay', nextPreferred }).surface;
+  let story: Story | undefined;
+  let firstSurface: Surface = 'paper';
+  while (first || (story && !story.done)) {
+    const surface = rhythm.next({ kind: 'article', surfaces: ['paper', 'tint'], density: 'dense', device: 'essay-columns', nextPreferred }).surface;
     const p = palette(t, surface);
     const page = c.addPage('article', A4, p.bg);
     const top = first
       ? rubricHeader(c, s, page, {
-          kicker: 'Очерк',
+          kicker: 'Очерк · Говорят друзья',
           title: section.heading,
-          size: 48,
-          minSize: 24,
+          size: 46,
+          minSize: 22,
           maxLines: 2,
           titleMaxH: mm(30),
+          rule: 'short',
           surface,
-          gapAfter: mm(8),
+          gapAfter: mm(7),
         })
-      : TOP;
-    const frame = { x: MARGIN, y: top, w: width, h: A4.h - BOTTOM - top };
-    const fitsHere = story.remainingHeight <= frame.h;
-    const used = c.flow(page, story, [frame]);
-    // A short essay leaves room: the bottom of the page becomes a photo.
-    const free = frame.h - used - mm(10);
-    if (first && fitsHere && photo && free > mm(70)) {
-      c.image(page, photo, { x: -BLEED, y: top + used + mm(10), w: A4.w + 2 * BLEED, h: A4.h - (top + used + mm(10)) + BLEED });
+      : rubricHeader(c, s, page, { title: section.heading, surface, continuation: true, gapAfter: mm(6) });
+    if (first) {
+      firstSurface = surface;
+      const bodyStyle: TextStyle = { ...s.body, size: s.body.size * 1.06, leading: 1.48, color: p.ink };
+      const cap = withDropCap(c, s, page, paras.map((par) => ({ text: par, style: bodyStyle })), { x: MARGIN, y: top, w: colW, h: A4.h - BOTTOM - top });
+      story = c.story(cap.flowables, colW);
+      const frames = [cap.frame, { x: MARGIN + colW + GUTTER, y: top, w: colW, h: A4.h - BOTTOM - top }];
+      const used = c.flow(page, story, frames);
+      if (story.done && photo && A4.h - BOTTOM - (top + used) > mm(76)) {
+        const photoY = Math.max(cap.frame.y + used, top + used) + mm(10);
+        if (A4.h - photoY > mm(70)) {
+          c.image(page, photo, { x: -BLEED, y: photoY, w: A4.w + 2 * BLEED, h: A4.h - photoY + BLEED }, { focusY: 0.3 });
+          folio(c, s, page, issue, undefined, { surface: 'photo' });
+          first = false;
+          continue;
+        }
+      }
+      folio(c, s, page, issue, undefined, { surface: firstSurface });
     } else {
+      const frames = columns({ x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top }, 2, GUTTER);
+      c.flow(page, story!, frames);
       folio(c, s, page, issue, undefined, { surface });
     }
     first = false;
@@ -1822,10 +2403,33 @@ function isLandscape(photo: PhotoRef): boolean {
   return photo.width > photo.height * 1.15;
 }
 
+/** Real photo captions sourced strictly from the questionnaire answers (never template filler). */
+function answerPhotoCaptions(c: Composer, issue: Issue): string[] {
+  const m = c.materials;
+  const raw = [
+    m.text('favorites', 'place'),
+    [m.text('hero', 'city'), issue.month].filter(Boolean).join('  ·  '),
+    m.text('interview', 'dream'),
+    m.text('favorites', 'phrase') ? `«${m.text('favorites', 'phrase').replace(/^[«"]|[»"]$/g, '')}»` : '',
+    m.text('interview', 'lesson'),
+    m.text('blitz', 'happiness'),
+    m.text('hero', 'profession'),
+  ];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = item.trim();
+    if (!clean || clean.length > 90 || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
 /**
- * Photo story in exactly `budget` pages (as far as the photos allow): an opener, then photo pages. A small budget
- * sets up to four photos a page; a larger one gives each photo a page of its own and lets landscapes run across a
- * spread. The quotes assigned to the story are set between the photo pages.
+ * Photo story in exactly `budget` pages (as far as the photos allow): an opener, then photo pages across
+ * 6+ distinct editorial grids chosen by photo count & orientation so neighbouring pages never repeat a grid
+ * and the vertical big-word device appears at most once per issue.
  */
 function photoStory(
   c: Composer,
@@ -1900,7 +2504,17 @@ function photoStory(
   });
   while (quoted < quotes.length) sequence.push({ kind: 'quote', poster: quotes[quoted++]! });
 
-  const state = { singles: 0, verticalUsed: false };
+  const state: PhotoStoryState = {
+    singles: 0,
+    calmSingles: 0,
+    pairs: 0,
+    trios: 0,
+    quads: 0,
+    verticalUsed: false,
+    lastGrid: 'photo-opener',
+    captions: answerPhotoCaptions(c, issue),
+    captionCursor: 0,
+  };
   for (let i = 0; i < sequence.length; i++) {
     let item = sequence[i]!;
     // A spread opens on a left-hand (even) page: bring the next single page or quote forward if needed.
@@ -1921,14 +2535,28 @@ function photoStory(
         nextPreferred: itemNextPref,
       });
       posterPage(c, s, issue, item.poster, slot.surface);
+      state.lastGrid = 'poster';
     } else if (item.kind === 'spread') {
       rhythm.next({ kind: 'spread', surfaces: ['photo'], density: 'airy', device: 'spread', pin: true });
       rhythm.next({ kind: 'spread', surfaces: ['photo'], density: 'airy', device: 'spread', pin: true });
       spreadPages(c, s, item.photo);
+      state.lastGrid = 'spread';
     } else {
       photoPage(c, s, issue, item.photos, state, rhythm, itemNextPref);
     }
   }
+}
+
+interface PhotoStoryState {
+  singles: number;
+  calmSingles: number;
+  pairs: number;
+  trios: number;
+  quads: number;
+  verticalUsed: boolean;
+  lastGrid: string;
+  captions: string[];
+  captionCursor: number;
 }
 
 /**
@@ -1951,120 +2579,248 @@ function photoRhythm(photos: number, pages: number): number[] {
 }
 
 /**
- * A page of the photo story driven by the rhythm plan: chooses both surface and visual device so
- * neighbours differ and no visual gimmick (like vertical type) repeats back-to-back or twice in one story.
+ * Six+ distinct photo-story grids chosen deterministically by photo count and orientation:
+ *  1 photo:  `grid-bleed-single` (full-bleed), `grid-bleed-word` (vertical big word, at most once per issue),
+ *            `grid-airy-caption` (photo + white space + answer caption), `grid-framed-single` (asymmetric offset + caption rail).
+ *  2 photos: `grid-2-vertical` (2 vertical columns side-by-side) or `grid-2-stacked` (2 horizontal bands stacked).
+ *  3 photos: `grid-1big-2small` (1 dominant + 2 stacked/paired) or `grid-3-strip` (3-panel triptych strip).
+ *  4 photos: `grid-4-clean` (2×2 editorial grid with micro indices) or `contact-sheet` (film contact sheet).
+ * Neighbouring pages never repeat a grid device.
  */
 function photoPage(
   c: Composer,
   s: Styles,
   issue: Issue,
   photos: PhotoRef[],
-  state: { singles: number; verticalUsed: boolean },
+  state: PhotoStoryState,
   rhythm: RhythmPlan,
   nextPreferred: Surface,
 ) {
   const t = s.t;
   const seed = `${issue.hero}:photos:${c.pages.length}`;
+  const isPortrait = (p: PhotoRef) => p.height > p.width * 1.04;
+  const nextCaption = () => {
+    if (state.captions.length === 0) return undefined;
+    const cap = state.captions[state.captionCursor % state.captions.length];
+    state.captionCursor++;
+    return cap;
+  };
+  const pickNonRepeating = <T extends string>(candidates: readonly T[]): T =>
+    candidates.find((d) => d !== state.lastGrid && d !== rhythm.last?.device) ?? candidates[0]!;
+
+  // 1 photo: full-bleed single, vertical big-word (max once/issue), airy photo + white space + answer caption, or framed offset single.
   if (photos.length === 1) {
     const photo = photos[0]!;
-    const tall = photo.height > photo.width;
-    const single = state.singles++;
+    const tall = isPortrait(photo);
+    const idx = state.singles++;
     const canVertical = tall && !state.verticalUsed;
-    const prevWasPhoto = rhythm.last?.surface === 'photo';
-    // Alternate calm framed/airy pages with full-bleed photos; vertical type appears at most once in the story.
-    const candidates: Array<'airy' | 'bleed' | 'band' | 'word'> = prevWasPhoto
-      ? (canVertical ? ['airy', 'band', 'bleed'] : ['airy', 'bleed'])
-      : single % 3 === 0 && canVertical
-        ? ['word', 'airy', 'bleed']
-        : single % 2 === 0
-          ? ['airy', 'bleed']
-          : ['bleed', 'airy'];
-    const device = rhythm.pickDevice(candidates.map((d) => `photo-${d}`)).replace('photo-', '') as 'airy' | 'bleed' | 'band' | 'word';
-    if (device === 'band') {
-      state.verticalUsed = true;
-      const surface = rhythm.next({ kind: 'photos', surfaces: ['accent', 'dark', 'tint'], density: 'airy', device: 'photo-vertical', nextPreferred }).surface;
+    const prevWasFullPhoto = rhythm.last?.surface === 'photo';
+    const calmFirst = state.calmSingles % 2 === 0 ? 'grid-airy-caption' : 'grid-framed-single';
+    const calmSecond = state.calmSingles % 2 === 0 ? 'grid-framed-single' : 'grid-airy-caption';
+    const candidates: Array<'grid-airy-caption' | 'grid-framed-single' | 'grid-bleed-single' | 'grid-bleed-word'> = prevWasFullPhoto
+      ? [calmFirst, calmSecond, 'grid-bleed-single']
+      : canVertical && idx >= 1
+        ? ['grid-bleed-word', calmFirst, calmSecond, 'grid-bleed-single']
+        : idx % 3 === 0
+          ? [calmFirst, 'grid-bleed-single', calmSecond]
+          : ['grid-bleed-single', calmFirst, calmSecond];
+    const grid = pickNonRepeating(candidates);
+    state.lastGrid = grid;
+    if (grid === 'grid-airy-caption' || grid === 'grid-framed-single') state.calmSingles++;
+
+    if (grid === 'grid-airy-caption') {
+      const surface = rhythm.next({ kind: 'photos', surfaces: ['paper', 'tint'], density: 'airy', device: grid, nextPreferred }).surface;
+      const page = c.addPage('photos', A4, palette(t, surface).bg);
+      airyPhotoPage(c, s, issue, page, photo, surface, nextCaption());
+      return;
+    }
+
+    if (grid === 'grid-framed-single') {
+      const surface = rhythm.next({ kind: 'photos', surfaces: ['tint', 'paper'], density: 'airy', device: grid, nextPreferred }).surface;
       const p = palette(t, surface);
       const page = c.addPage('photos', A4, p.bg);
-      const band = mm(30);
-      const labelWord = issue.birthYear ? `EST. ${issue.birthYear}` : issue.hero;
-      c.image(page, photo, { x: -BLEED, y: -BLEED, w: A4.w - band + BLEED, h: A4.h + 2 * BLEED }, { focusY: 0.3 });
-      c.rect(page, { x: A4.w - band, y: -BLEED, w: band + BLEED, h: A4.h + 2 * BLEED }, p.bg);
-      verticalType(c, page, labelWord.toLocaleUpperCase('ru-RU'), { font: t.fonts.display, size: 64, leading: 1, color: p.ink, tracking: 2 }, { x: A4.w - band, y: mm(16), w: band, h: A4.h - mm(32) });
+      const cap = nextCaption() || [issue.hero, issue.month].filter(Boolean).join(' · ');
+      const flip = idx % 2 === 1;
+      if (tall) {
+        const photoW = CONTENT.w * 0.68;
+        const railW = CONTENT.w - photoW - mm(8);
+        const px = flip ? A4.w - MARGIN - photoW : MARGIN;
+        const rx = flip ? MARGIN : MARGIN + photoW + mm(8);
+        c.image(page, photo, { x: px, y: TOP, w: photoW, h: CONTENT.h }, { focusY: 0.28 });
+        c.fit(page, String(idx + 1).padStart(2, '0'), { font: t.fonts.numeral, size: 32, leading: 1, color: p.accent }, { x: rx, y: TOP, w: railW, h: mm(14) }, { minSize: 16, maxLines: 1 });
+        rule(c, s, page, rx, TOP + mm(16), mm(16), { variant: 'accent', surface });
+        const capY = A4.h - BOTTOM - mm(44);
+        rule(c, s, page, rx, capY, railW, { variant: 'hairline', surface });
+        c.fit(page, cap, { ...s.lede, size: 13.5, leading: 1.32, color: p.ink }, { x: rx, y: capY + mm(5), w: railW, h: mm(28) }, { minSize: 8.5, maxLines: 5, verticalAlign: 'top' });
+        photoCaption(c, s, page, issue.month || issue.hero, { x: rx, y: A4.h - BOTTOM - mm(5), w: railW, h: mm(4.5) }, { surface, credit: true, maxLines: 1 });
+      } else {
+        const ph = CONTENT.h * 0.68;
+        c.image(page, photo, { x: MARGIN, y: TOP, w: CONTENT.w, h: ph }, { focusY: 0.35 });
+        const footY = TOP + ph + mm(8);
+        rule(c, s, page, MARGIN, footY, CONTENT.w, { variant: 'hairline', surface });
+        c.fit(page, String(idx + 1).padStart(2, '0'), { font: t.fonts.numeral, size: 24, leading: 1, color: p.accent }, { x: MARGIN, y: footY + mm(4), w: mm(18), h: mm(10) }, { minSize: 12, maxLines: 1 });
+        c.fit(page, cap, { ...s.lede, size: 16, leading: 1.32, color: p.ink }, { x: MARGIN + mm(22), y: footY + mm(4.5), w: CONTENT.w - mm(22), h: mm(26) }, { minSize: 9.5, maxLines: 3, verticalAlign: 'top' });
+      }
+      folio(c, s, page, issue, undefined, { surface });
       return;
     }
-    if (device === 'airy') {
-      const surface = rhythm.next({ kind: 'photos', surfaces: ['paper', 'tint'], density: 'airy', device: 'photo-airy', nextPreferred }).surface;
-      const page = c.addPage('photos', A4, palette(t, surface).bg);
-      airyPhotoPage(c, s, issue, page, photo, surface);
-      return;
-    }
-    if (device === 'word') state.verticalUsed = true;
-    rhythm.next({ kind: 'photos', surfaces: ['photo'], density: 'airy', device: device === 'word' ? 'photo-vertical' : 'photo-bleed', pin: true });
+
+    if (grid === 'grid-bleed-word') state.verticalUsed = true;
+    rhythm.next({ kind: 'photos', surfaces: ['photo'], density: 'airy', device: grid, pin: true });
     const page = c.addPage('photos', A4, t.shadow);
     c.image(page, photo, FULL_BLEED);
-    if (device === 'word' && tall) bigWord(c, s, page, issue);
+    if (grid === 'grid-bleed-word' && tall) bigWord(c, s, page, issue);
     return;
   }
-  if (photos.length === 4) {
-    const prevLoud = rhythm.last?.surface === 'dark' || rhythm.last?.surface === 'accent';
-    const device = rhythm.pickDevice(prevLoud ? ['photo-grid', 'photo-booth', 'contact-sheet'] : ['contact-sheet', 'photo-booth', 'photo-grid']);
-    if (device === 'photo-booth') {
-      const surface = rhythm.next({ kind: 'photos', surfaces: ['accent', 'tint', 'paper'], density: 'dense', device: 'photo-booth', nextPreferred }).surface;
-      const page = c.addPage('photos', A4, palette(t, surface).bg);
-      photoBoothPage(c, s, issue, page, photos, surface);
-      return;
+
+  // 2 photos: 2 vertical side-by-side (`grid-2-vertical`) vs 2 horizontal stacked (`grid-2-stacked`), chosen by orientation & non-repetition.
+  if (photos.length === 2) {
+    const idx = state.pairs++;
+    const bothLand = photos.every(isLandscape);
+    const prefer: Array<'grid-2-vertical' | 'grid-2-stacked'> = bothLand
+      ? ['grid-2-stacked', 'grid-2-vertical']
+      : idx % 2 === 0
+        ? ['grid-2-vertical', 'grid-2-stacked']
+        : ['grid-2-stacked', 'grid-2-vertical'];
+    const grid = pickNonRepeating(prefer);
+    state.lastGrid = grid;
+    const surface = rhythm.next({ kind: 'photos', surfaces: ['paper', 'tint'], density: 'airy', device: grid, nextPreferred }).surface;
+    const page = c.addPage('photos', A4, palette(t, surface).bg);
+    const gap = mm(4);
+    const footerH = mm(9);
+    const frame: Box = { x: MARGIN, y: TOP, w: CONTENT.w, h: CONTENT.h - footerH };
+
+    if (grid === 'grid-2-vertical') {
+      const mixed = isPortrait(photos[0]!) !== isPortrait(photos[1]!);
+      if (mixed) {
+        // Asymmetric 58/42 vertical diptych: tall portrait on the wider side, companion framed cleanly on the other.
+        const portraitFirst = isPortrait(photos[0]!);
+        const [first, second] = portraitFirst ? [photos[0]!, photos[1]!] : [photos[1]!, photos[0]!];
+        const w1 = (frame.w - gap) * 0.58;
+        const w2 = frame.w - w1 - gap;
+        const capH = mm(24);
+        c.image(page, first, { x: frame.x, y: frame.y, w: w1, h: frame.h }, { focusY: 0.28 });
+        c.image(page, second, { x: frame.x + w1 + gap, y: frame.y, w: w2, h: frame.h - capH }, { focusY: 0.35 });
+        const cap = nextCaption() || [issue.hero, issue.month].filter(Boolean).join(' · ');
+        const cy = frame.y + frame.h - capH + mm(5);
+        rule(c, s, page, frame.x + w1 + gap, cy, mm(14), { variant: 'accent', surface });
+        photoCaption(c, s, page, cap, { x: frame.x + w1 + gap, y: cy + mm(3.5), w: w2, h: capH - mm(9) }, { surface, maxLines: 3 });
+      } else {
+        const cols = columns(frame, 2, gap);
+        photos.forEach((ph, i) => c.image(page, ph, cols[i]!, { focusY: 0.28 }));
+      }
+    } else {
+      const rowH = (frame.h - gap) / 2;
+      c.image(page, photos[0]!, { x: frame.x, y: frame.y, w: frame.w, h: rowH }, { focusY: 0.32 });
+      c.image(page, photos[1]!, { x: frame.x, y: frame.y + rowH + gap, w: frame.w, h: rowH }, { focusY: 0.32 });
     }
-    if (device === 'contact-sheet') {
-      const surface = rhythm.next({ kind: 'photos', surfaces: ['dark', 'tint', 'paper'], density: 'dense', device: 'contact-sheet', nextPreferred }).surface;
-      const page = c.addPage('photos', A4, palette(t, surface).bg);
-      contactSheet(c, s, issue, page, photos, seed, surface);
-      return;
-    }
+    const footY = frame.y + frame.h + mm(3.5);
+    rule(c, s, page, MARGIN, footY, CONTENT.w, { variant: 'hairline', surface });
+    photoCaption(c, s, page, `01 — 02  ·  ${issue.hero}`, { x: MARGIN, y: footY + mm(2), w: CONTENT.w, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+    folio(c, s, page, issue, undefined, { surface });
+    return;
   }
-  const device = photos.length <= 3 ? rhythm.pickDevice(c.pages.length % 2 === 0 ? ['photo-scrapbook', 'photo-grid'] : ['photo-grid', 'photo-scrapbook']) : 'photo-grid';
-  const surface = rhythm.next({ kind: 'photos', surfaces: ['paper', 'tint'], density: photos.length >= 3 ? 'dense' : 'airy', device, nextPreferred }).surface;
+
+  // 3 photos: `grid-1big-2small` (L-mosaic) vs `grid-3-strip` (3-panel triptych strip), never repeating on neighbouring pages.
+  if (photos.length === 3) {
+    const idx = state.trios++;
+    const prefer: Array<'grid-1big-2small' | 'grid-3-strip'> = idx % 2 === 0 ? ['grid-1big-2small', 'grid-3-strip'] : ['grid-3-strip', 'grid-1big-2small'];
+    const grid = pickNonRepeating(prefer);
+    state.lastGrid = grid;
+    const surface = rhythm.next({ kind: 'photos', surfaces: ['paper', 'tint'], density: 'dense', device: grid, nextPreferred }).surface;
+    const page = c.addPage('photos', A4, palette(t, surface).bg);
+    const gap = mm(3.8);
+    const footerH = mm(9);
+    const frame: Box = { x: MARGIN, y: TOP, w: CONTENT.w, h: CONTENT.h - footerH };
+
+    if (grid === 'grid-1big-2small') {
+      const portraitIdx = photos.findIndex(isPortrait);
+      if (portraitIdx >= 0) {
+        const ordered = [photos[portraitIdx]!, ...photos.filter((_, i) => i !== portraitIdx)];
+        const flip = idx % 2 === 1;
+        const bigW = (frame.w - gap) * 0.58;
+        const smallW = frame.w - bigW - gap;
+        const smallH = (frame.h - gap) / 2;
+        const bigX = flip ? frame.x + smallW + gap : frame.x;
+        const smallX = flip ? frame.x : frame.x + bigW + gap;
+        c.image(page, ordered[0]!, { x: bigX, y: frame.y, w: bigW, h: frame.h }, { focusY: 0.28 });
+        c.image(page, ordered[1]!, { x: smallX, y: frame.y, w: smallW, h: smallH }, { focusY: 0.3 });
+        c.image(page, ordered[2]!, { x: smallX, y: frame.y + smallH + gap, w: smallW, h: smallH }, { focusY: 0.3 });
+      } else {
+        // All 3 landscapes: 1 wide dominant lead on top + 2 equal frames below.
+        const topH = (frame.h - gap) * 0.57;
+        const botH = frame.h - topH - gap;
+        const botW = (frame.w - gap) / 2;
+        c.image(page, photos[0]!, { x: frame.x, y: frame.y, w: frame.w, h: topH }, { focusY: 0.35 });
+        c.image(page, photos[1]!, { x: frame.x, y: frame.y + topH + gap, w: botW, h: botH }, { focusY: 0.35 });
+        c.image(page, photos[2]!, { x: frame.x + botW + gap, y: frame.y + topH + gap, w: botW, h: botH }, { focusY: 0.35 });
+      }
+    } else {
+      // `grid-3-strip`: 3 vertical panels when portraits dominate, or 3 panoramic horizontal bands stacked when landscapes dominate.
+      const portraitCount = photos.filter(isPortrait).length;
+      if (portraitCount >= 2) {
+        const cols = columns(frame, 3, gap);
+        photos.forEach((ph, i) => c.image(page, ph, cols[i]!, { focusY: 0.28 }));
+      } else {
+        const bandH = (frame.h - gap * 2) / 3;
+        photos.forEach((ph, i) => c.image(page, ph, { x: frame.x, y: frame.y + i * (bandH + gap), w: frame.w, h: bandH }, { focusY: 0.35 }));
+      }
+    }
+
+    const footY = frame.y + frame.h + mm(3.5);
+    rule(c, s, page, MARGIN, footY, CONTENT.w, { variant: 'hairline', surface });
+    photoCaption(c, s, page, `01 · 02 · 03  —  ${nextCaption() || issue.hero}`, { x: MARGIN, y: footY + mm(2), w: CONTENT.w, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+    folio(c, s, page, issue, undefined, { surface });
+    return;
+  }
+
+  // 4 photos: `grid-4-clean` (2×2 editorial grid) or `contact-sheet` (dark-table film strip), alternating cleanly.
+  const idx = state.quads++;
+  const prevLoud = rhythm.last?.surface === 'dark' || rhythm.last?.surface === 'accent';
+  const prefer: Array<'grid-4-clean' | 'contact-sheet'> =
+    prevLoud || idx % 2 === 0 ? ['grid-4-clean', 'contact-sheet'] : ['contact-sheet', 'grid-4-clean'];
+  const grid = pickNonRepeating(prefer);
+  state.lastGrid = grid;
+
+  if (grid === 'contact-sheet') {
+    const surface = rhythm.next({ kind: 'photos', surfaces: ['dark', 'tint', 'paper'], density: 'dense', device: grid, nextPreferred }).surface;
+    const page = c.addPage('photos', A4, palette(t, surface).bg);
+    contactSheet(c, s, issue, page, photos, seed, surface);
+    return;
+  }
+
+  const surface = rhythm.next({ kind: 'photos', surfaces: ['paper', 'tint'], density: 'dense', device: grid, nextPreferred }).surface;
   const page = c.addPage('photos', A4, palette(t, surface).bg);
-  if (device === 'photo-scrapbook') {
-    scrapbookPage(c, s, issue, page, photos, seed, surface);
-    return;
-  }
-  const frame = { x: MARGIN, y: TOP, w: CONTENT.w, h: CONTENT.h - mm(4) };
-  const gap = t.cover === 'airy' ? mm(5) : mm(3);
-  const portrait = (p: PhotoRef) => p.height > p.width;
-  let boxes = photoGrid(frame, photos.length, gap);
-  if (photos.length === 2 && photos.every(portrait)) {
-    // Two portraits stand side by side instead of being cropped into strips.
-    boxes = columns(frame, 2, gap);
-  } else if (photos.length === 3 && portrait(photos[0]!)) {
-    // A tall portrait on the left, two photos stacked on the right.
-    const w = (frame.w - gap) * 0.58;
-    const right = { x: frame.x + w + gap, w: frame.w - w - gap };
-    const h = (frame.h - gap) / 2;
-    boxes = [
-      { x: frame.x, y: frame.y, w, h: frame.h },
-      { ...right, y: frame.y, h },
-      { ...right, y: frame.y + h + gap, h },
-    ];
-  }
-  const border = surface === 'tint' ? t.decor.print : undefined;
-  photos.forEach((photo, i) => c.image(page, photo, boxes[i]!, border ? { stroke: { color: border, width: 5 } } : {}));
+  const gap = mm(4);
+  const labelH = mm(5.5);
+  const frame: Box = { x: MARGIN, y: TOP, w: CONTENT.w, h: CONTENT.h - mm(4) };
+  const cellW = (frame.w - gap) / 2;
+  const cellH = (frame.h - gap) / 2;
+  const imgH = cellH - labelH;
+  photos.slice(0, 4).forEach((photo, i) => {
+    const x = frame.x + (i % 2) * (cellW + gap);
+    const y = frame.y + Math.floor(i / 2) * (cellH + gap);
+    c.image(page, photo, { x, y, w: cellW, h: imgH }, { focusY: 0.28 });
+    photoCaption(c, s, page, `${String(i + 1).padStart(2, '0')}  ·  ${issue.hero}`, { x, y: y + imgH + mm(1.5), w: cellW, h: mm(3.8) }, { surface, credit: true, maxLines: 1 });
+  });
   folio(c, s, page, issue, undefined, { surface });
 }
 
 /**
- * Four photos as a contact sheet: two strips of film on a dark table, frame numbers, and the
- * editor's grease pencil around the pick of the roll.
+ * Four photos as a contact sheet: two strips of film on a dark table, frame numbers, and a crisp
+ * editorial selection frame on the pick of the roll.
  */
 function contactSheet(c: Composer, s: Styles, issue: Issue, page: Page, photos: PhotoRef[], seed: string, surface: Surface = 'dark') {
   const t = s.t;
+  const p = palette(t, surface);
   const random = rng(seed);
   const amber = '#f0b429';
-  const darkTable = surface === 'dark';
-  const bg = darkTable ? '#141312' : palette(t, surface).bg;
-  const fg = darkTable ? '#efe9df' : palette(t, surface).ink;
+  const darkTable = p.isDark;
+  const bg = p.bg;
+  const fg = p.ink;
   c.rect(page, FULL_BLEED, bg);
   photoCaption(c, s, page, `Контактный лист · ${issue.hero}`, { x: MARGIN, y: TOP - mm(3), w: mm(115), h: mm(5) }, { color: fg, credit: true, maxLines: 1 });
-  photoCaption(c, s, page, `Плёнка № ${String(1 + Math.floor(random() * 8)).padStart(2, '0')} · 36 кадров`, { x: A4.w - MARGIN - mm(70), y: TOP - mm(3), w: mm(70), h: mm(5) }, { color: darkTable ? amber : palette(t, surface).accent, align: 'right', credit: true, maxLines: 1 });
+  photoCaption(c, s, page, `Плёнка № ${String(1 + Math.floor(random() * 8)).padStart(2, '0')} · 36 кадров`, { x: A4.w - MARGIN - mm(70), y: TOP - mm(3), w: mm(70), h: mm(5) }, { color: darkTable ? amber : p.accent, align: 'right', credit: true, maxLines: 1 });
   const top = TOP + mm(8);
   const gap = mm(9);
   const stripH = (A4.h - BOTTOM - mm(4) - top - gap) / 2;
@@ -2078,7 +2834,6 @@ function contactSheet(c: Composer, s: Styles, issue: Issue, page: Page, photos: 
     const row = Math.floor(i / 2);
     const y = top + row * (stripH + gap);
     if (i % 2 === 0) {
-      // The strip runs off both edges of the page; sprocket holes along both rails.
       c.rect(page, { x: -BLEED, y, w: A4.w + 2 * BLEED, h: stripH }, '#050505');
       const holes: string[] = [];
       const hw = mm(3.6);
@@ -2095,39 +2850,16 @@ function contactSheet(c: Composer, s: Styles, issue: Issue, page: Page, photos: 
   });
   const chosen = pickBox as Box | undefined;
   if (chosen) {
-    // The pick of the roll: circled with grease pencil, labelled cleanly without script font.
     const cx = Math.min(A4.w - mm(48), Math.max(mm(48), chosen.x + chosen.w / 2));
     const cy = chosen.y + chosen.h / 2;
     const mark = luminance(t.accent) < 0.1 ? amber : t.accent;
-    for (const [dr, da] of [[0, -7], [mm(2.2), -3]] as const) {
+    for (const [dr, da] of [[0, -6], [mm(2), -2.5]] as const) {
       tilt(page, da, { x: cx, y: cy }, (layer) => {
-        layer.elements.push({ type: 'ellipse', cx, cy, rx: mm(44) + dr, ry: chosen.h * 0.46 + dr, stroke: { color: mark, width: 2.2 } });
+        layer.elements.push({ type: 'ellipse', cx, cy, rx: mm(42) + dr, ry: chosen.h * 0.45 + dr, stroke: { color: mark, width: 2 } });
       });
     }
     photoCaption(c, s, page, 'Выбор редакции', { x: cx - mm(28), y: chosen.y + chosen.h - mm(10), w: mm(56), h: mm(5) }, { color: '#ffffff', align: 'center', credit: true, maxLines: 1 });
   }
-  folio(c, s, page, issue, undefined, darkTable ? '#8a8580' : { surface });
-}
-
-/** Two or three prints stepping down the page cleanly (no tape or stickers). */
-function scrapbookPage(c: Composer, s: Styles, issue: Issue, page: Page, photos: PhotoRef[], seed: string, surface: Surface = 'tint') {
-  const random = rng(seed);
-  const top = TOP + mm(2);
-  const bottom = A4.h - BOTTOM - mm(6);
-  const unit = photos.reduce((sum, p) => sum + printHeight(p, 1, false), 0);
-  const w = Math.min(A4.w * 0.52, (bottom - top - mm(3) * (photos.length - 1)) / unit);
-  const heights = photos.map((p) => printHeight(p, w, false));
-  const flip = random() < 0.5 ? 1 : -1;
-  const half = w / 2 / A4.w;
-  const edge = MARGIN / A4.w + half + 0.01;
-  const xs = photos.length === 2 ? [edge + 0.03, 1 - edge - 0.03] : [edge, 1 - edge, edge + 0.06];
-  photos.forEach((photo, i) => {
-    const h = heights[i]!;
-    const cy = i === 0 ? top + h / 2 : i === photos.length - 1 ? bottom - h / 2 : top + heights[0]! + mm(3) + h / 2;
-    const cx = A4.w * (flip > 0 ? xs[i]! : 1 - xs[i]!);
-    const angle = (i % 2 === 0 ? -1 : 1) * flip * (1 + random() * 1.2);
-    print(c, s, page, photo, { cx, cy, w, angle, tape: false });
-  });
   folio(c, s, page, issue, undefined, { surface });
 }
 
