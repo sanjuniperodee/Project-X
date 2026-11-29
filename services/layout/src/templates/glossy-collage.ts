@@ -98,7 +98,7 @@ export function wordsCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, wo
   const page = c.addPage('words', A4, t.accent);
   const second = t.cover === 'tabloid' ? t.soft : t.cover === 'noir' ? t.paper : t.ink;
   const used = lockup(c, s, page, 'Одним', 'словом', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { color: t.onAccent, scriptColor: second, maxSize: 96 });
-  const sub = subtitle(c, s, page, `Друзья описали ${issue.hero} — каждому дали одно слово`, TOP + used + mm(1), t.onAccent);
+  const sub = subtitle(c, s, page, `Друзья описали ${issue.name.acc} — каждому дали одно слово`, TOP + used + mm(1), t.onAccent);
   const top = TOP + used + sub + mm(10);
   const list = words.slice(0, 8);
   if (photo) {

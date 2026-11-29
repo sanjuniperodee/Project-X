@@ -1,6 +1,7 @@
 import { describeAnswers } from '@px/contracts';
 import { A4, BLEED, mm, type Box, type Page, type PhotoRef, type TextStyle } from '../domain/document';
 import { luminance } from '../domain/color';
+import { about, heroName, isMany, type HeroName } from '../domain/names';
 import { asPhotos, asText, Materials } from '../domain/materials';
 import type { Flowable, FontMetrics, Story } from '../domain/text';
 import { backCover, coverPage, type CoverLine } from './glossy-covers';
@@ -76,7 +77,7 @@ export const glossyTemplate: Template = {
   build(input: TemplateInput, metrics: FontMetrics) {
     const target = PAGE_COUNTS[input.source.formatId] ?? 24;
     const materials = new Materials(input.product, input.source.answers);
-    const arr = arrangement(materials);
+    const arr = arrangement(materials, input.draft.art);
     const run = (p: Plan) => buildMagazine(input, metrics, arr, p);
     const minimum = (x: Built) => x.pages + x.photo.min;
 
@@ -235,6 +236,7 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
   const hero = m.text('hero', 'heroName') || input.source.subject;
   const issue: Issue = {
     hero,
+    name: heroName(hero, m.text('hero', 'heroKind'), input.draft.art?.hero),
     occasion: m.optionLabel('hero', 'occasion'),
     eventDate: m.text('hero', 'eventDate'),
     month: issueMonth(m.text('hero', 'eventDate')),
@@ -390,7 +392,7 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
       for (let i = 0; i < tastes.length; i += perPage) tastesCollage(c, s, issue, r, tastes.slice(i, i + perPage), i === 0);
     },
     bag: () => {
-      const r = rubric(issue, 'bag', { title: 'Что в сумке', deck: '' });
+      const r = rubric(issue, 'bag', { title: issue.name.kind === 'he' ? 'Что в карманах' : 'Что в сумке', deck: '' });
       mark(r.title, `${bag.length} ${plural(bag.length, ['вещь', 'вещи', 'вещей'])}, без которых не выходит из дома`);
       bagPage(c, s, issue, r, bag);
     },
@@ -401,7 +403,7 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
     },
     facts: () => {
       const r = rubric(issue, 'facts', { title: issue.hero, deck: '' });
-      mark(`${artFacts.length} ${plural(artFacts.length, ['факт', 'факта', 'фактов'])}`, `О ${issue.hero} — из ответов друзей и близких`.replace(/^О ([АЕИОУЭЮЯаеиоуэюя])/, 'Об $1'));
+      mark(`${artFacts.length} ${plural(artFacts.length, ['факт', 'факта', 'фактов'])}`, `${about(issue.name, true)} — из ответов друзей и близких`);
       factsPage(c, s, issue, r, artFacts, nextPortrait());
     },
     timeline: () => {
@@ -802,7 +804,7 @@ function interviewPages(
       const used = c.fit(page, opener ? r.title : issue.hero, { ...s.headline, size: 40 }, { x: MARGIN, y: TOP + mm(8), w: CONTENT.w, h: mm(30) }, { minSize: 22, maxLines: 2 });
       c.rect(page, { x: MARGIN, y: TOP + mm(11) + used, w: mm(24), h: rule }, t.accent);
       // Credits under the headline, as in a magazine feature.
-      c.fit(page, `Текст: редакция Cover Me   ·   Фото: из личного архива ${issue.hero}`, { ...s.label, size: 6.5 }, { x: MARGIN + mm(30), y: TOP + mm(9.8) + used, w: CONTENT.w - mm(30), h: mm(4) }, { minSize: 5, maxLines: 1 });
+      c.fit(page, `Текст: редакция Cover Me   ·   Фото: из личного архива ${issue.name.gen}`, { ...s.label, size: 6.5 }, { x: MARGIN + mm(30), y: TOP + mm(9.8) + used, w: CONTENT.w - mm(30), h: mm(4) }, { minSize: 5, maxLines: 1 });
       top = TOP + mm(18) + used;
     }
     let [left, right] = columns({ x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top }, 2, GUTTER) as [Box, Box];
@@ -1035,7 +1037,7 @@ function horoscopePage(c: Composer, s: Styles, issue: Issue, r: { title: string;
   c.fit(page, sign.dates, { ...s.label, align: 'center' }, { x: cx - inner, y: cy + mm(6), w: inner * 2, h: mm(4) }, { minSize: 5, maxLines: 1 });
 
   const top = cy + outer + mm(14);
-  const used = c.fit(page, r.title === sign.name ? `Звёзды ${/^[АЕИОУЭЮЯаеиоуэюяAEIOU]/.test(issue.hero) ? 'об' : 'о'} ${issue.hero}` : r.title, { ...s.headline, size: 36, align: 'center' }, { x: MARGIN, y: top, w: CONTENT.w, h: mm(24) }, { minSize: 20, maxLines: 2 });
+  const used = c.fit(page, r.title === sign.name ? `Звёзды ${about(issue.name)}` : r.title, { ...s.headline, size: 36, align: 'center' }, { x: MARGIN, y: top, w: CONTENT.w, h: mm(24) }, { minSize: 20, maxLines: 2 });
   c.text(page, paragraphs(text).map((p) => ({ text: p, style: { ...s.lede, align: 'center' as const } })), { x: MARGIN + mm(14), y: top + used + mm(8), w: CONTENT.w - mm(28), h: A4.h - BOTTOM - (top + used + mm(8)) });
   folio(c, s, page, issue);
 }
@@ -1612,16 +1614,16 @@ function scrapbookPage(c: Composer, s: Styles, issue: Issue, page: Page, photos:
 }
 
 /** Each guest-book page asks its own question, so guests do not all write «С днём рождения!». */
-const GUEST_PROMPTS: Array<(hero: string) => { kicker: string; title: string; prompt: string; lines: 'ruled' | 'numbered' }> = [
-  (hero) => ({ kicker: 'Автографы', title: 'Пожелания гостей', prompt: `Напишите ${hero} пару слов — этот журнал останется на годы`, lines: 'ruled' }),
-  (hero) => ({ kicker: 'Воспоминания', title: 'Та самая история', prompt: `Самый смешной случай с ${hero}, который нельзя забыть`, lines: 'ruled' }),
-  (hero) => ({ kicker: 'Прогноз', title: 'Ставки на год', prompt: `Что случится с ${hero} в ближайший год? Победителя наградят`, lines: 'numbered' }),
-  (hero) => ({ kicker: 'Совет', title: 'Через десять лет', prompt: `Один совет, который пригодится ${hero} в будущем`, lines: 'ruled' }),
+const GUEST_PROMPTS: Array<(hero: HeroName) => { kicker: string; title: string; prompt: string; lines: 'ruled' | 'numbered' }> = [
+  (hero) => ({ kicker: 'Автографы', title: 'Пожелания гостей', prompt: `Напишите ${hero.dat} пару слов — этот журнал останется на годы`, lines: 'ruled' }),
+  (hero) => ({ kicker: 'Воспоминания', title: 'Та самая история', prompt: `Самая смешная история про ${hero.acc}, которую нельзя забыть`, lines: 'ruled' }),
+  (hero) => ({ kicker: 'Прогноз', title: 'Ставки на год', prompt: `Что ждёт ${hero.acc} в ближайший год? Победителя наградят`, lines: 'numbered' }),
+  (hero) => ({ kicker: 'Совет', title: 'Через десять лет', prompt: `Один совет, который пригодится ${hero.dat} в будущем`, lines: 'ruled' }),
 ];
 
 function guestBookPage(c: Composer, s: Styles, issue: Issue, index: number) {
   const t = s.t;
-  const { kicker: label, title, prompt, lines } = GUEST_PROMPTS[index % GUEST_PROMPTS.length]!(issue.hero);
+  const { kicker: label, title, prompt, lines } = GUEST_PROMPTS[index % GUEST_PROMPTS.length]!(issue.name);
   const page = c.addPage('wishes', A4, t.paper);
   const editorial = t.quotes === 'editorial';
   const frame = { x: MARGIN, y: TOP, w: CONTENT.w, h: CONTENT.h - mm(6) };
@@ -1702,9 +1704,9 @@ function templateLetter(c: Composer, issue: Issue, order: RubricId[]): string {
   const friends = c.input.source.contributions.length;
   const occasion = issue.occasion ? `Повод — ${issue.occasion.toLowerCase()}${issue.eventDate ? `, ${formatDate(issue.eventDate)}` : ''}. ` : '';
   const crew = friends > 0 ? `Над ним втайне работали ${friends} ${plural(friends, ['человек', 'человека', 'человек'])}: они вспоминали истории, искали фотографии и честно отвечали на вопросы редакции. ` : '';
-  const names = order.filter((id) => id !== 'letter' && id !== 'dossier').slice(0, 4).map((id) => RUBRIC_NAMES[id].toLowerCase());
+  const names = order.filter((id) => id !== 'letter' && id !== 'dossier').slice(0, 4).map((id) => (id === 'bag' && issue.name.kind === 'he' ? 'что в карманах' : RUBRIC_NAMES[id].toLowerCase()));
   const inside = names.length > 1 ? `${names.slice(0, -1).join(', ')} и ${names.at(-1)}` : names[0] ?? 'интервью';
-  return `Этот номер — о человеке по имени ${issue.hero}. ${occasion}${crew}Здесь всё как в настоящем глянце: ${inside}. Только герой номера — свой.`;
+  return `Этот номер — ${isMany(issue.name) ? about(issue.name) : `о человеке по имени ${issue.hero}`}. ${occasion}${crew}Здесь всё как в настоящем глянце: ${inside}. Только герой номера — свой.`;
 }
 
 function issueMonth(date: string): string {

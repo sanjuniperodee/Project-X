@@ -1,4 +1,4 @@
-import { templateDraft, type LayoutSource } from '@px/contracts';
+import { templateDraft, type Draft, type LayoutSource } from '@px/contracts';
 import { describe, expect, it } from 'vitest';
 import { BLEED } from '../src/domain/document';
 import { FontLibrary } from '../src/infrastructure/fonts';
@@ -10,7 +10,7 @@ const fonts = new FontLibrary();
 /** Every photo is a 3:4 portrait except keys containing "land". */
 const photos: PhotoLibrary = { get: (ref) => ({ key: `${ref.id}.jpg`, width: ref.id.includes('land') ? 1600 : 900, height: 1200 }) };
 
-function build(source: LayoutSource, draft: typeof f.glossyDraft) {
+function build(source: LayoutSource, draft: Draft) {
   return TEMPLATES[source.productId].build({ product: f.products[source.productId], source, draft, photos }, fonts);
 }
 
@@ -220,6 +220,49 @@ describe('Cover Me: filling the format', () => {
     expect(order).not.toContain('numbers');
     // Skipped rubrics are the customer's choice, not a gap to report.
     expect(arranged.warnings.join(' ')).not.toMatch(/Блиц|В цифрах/);
+  });
+
+  it('declines the hero’s name in the phrases of the layout and speaks of a man as of a man', () => {
+    const full = f.glossyFullSource();
+    const he = build({ ...full, answers: { ...full.answers, hero: { ...full.answers.hero, heroName: 'Ерлан', heroKind: 'he' } } }, f.glossyDraft);
+    const all = texts(he).join('\n');
+    expect(all).toContain('Насколько хорошо вы знаете Ерлана?');
+    expect(all).toContain('из жизни Ерлана');
+    expect(all).toContain('Друзья описали Ерлана');
+    expect(all).toMatch(/из личного архива Ерлана/i);
+    expect(texts(he, 'bag').join(' ')).toMatch(/Что в карманах/i);
+    expect(all).not.toMatch(/Что в сумке/i);
+
+    // A couple, declined by the AI art direction: plural verbs, the cases as the model wrote them.
+    const pairName = { kind: 'pair' as const, genitive: 'Айгерим и Ерлана', dative: 'Айгерим и Ерлану', accusative: 'Айгерим и Ерлана', prepositional: 'Айгерим и Ерлане' };
+    const art = { rubrics: [], tagline: '', horoscope: '', facts: [], quiz: [], hero: pairName, highlights: [] };
+    const pair = build({ ...full, answers: { ...full.answers, hero: { ...full.answers.hero, heroName: 'Айгерим и Ерлан' } } }, { ...f.glossyDraft, art });
+    const pairText = texts(pair).join('\n');
+    expect(pairText).toContain('знаете Айгерим и Ерлана?');
+    expect(pairText).not.toMatch(/Где живёт|пересматривает|О чём мечтает\?/);
+    expect(pairText).toMatch(/из личного архива Айгерим и Ерлана/i);
+  });
+
+  it('marks a jubilee issue as such on the cover', () => {
+    const base = f.glossySource();
+    const cover = (occasion: string) => texts(build({ ...base, answers: { ...base.answers, hero: { ...base.answers.hero, occasion } } }, f.glossyDraft), 'cover').join(' ');
+    expect(cover('birthday')).toMatch(/BIRTHDAY/i);
+    expect(cover('jubilee')).toMatch(/JUBILEE/i);
+    expect(cover('jubilee')).not.toMatch(/BIRTHDAY/i);
+  });
+
+  it('opens the issue with the rubrics where the material is the strongest, unless the customer chose', () => {
+    const full = f.glossyFullSource();
+    const art = { rubrics: [], tagline: '', horoscope: '', facts: [], quiz: [], hero: { kind: '' as const, genitive: '', dative: '', accusative: '', prepositional: '' }, highlights: ['places', 'bag'] };
+    const doc = build(full, { ...f.glossyDraft, art });
+    const order = kinds(doc);
+    const after = order.lastIndexOf('article') + 1;
+    expect(order.slice(after, after + 3)).toEqual(['places', 'places', 'bag']);
+    expect(order.at(-2)).toBe('hero-letter');
+    // The customer's own opening wins over the model.
+    const chosen = build({ ...full, answers: { ...full.answers, issue: { firstRubrics: ['friends'] } } }, { ...f.glossyDraft, art });
+    expect(kinds(chosen)[3]).toBe('friends');
+    expect(kinds(chosen).indexOf('places')).toBeGreaterThan(kinds(chosen).indexOf('timeline'));
   });
 
   it('runs landscape photos across facing pages when there is room for them', () => {

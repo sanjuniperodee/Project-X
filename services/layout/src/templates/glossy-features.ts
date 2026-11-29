@@ -40,7 +40,7 @@ function head(c: Composer, s: Styles, page: Page, label: string, r: Rubric, colo
 export function bagPage(c: Composer, s: Styles, issue: Issue, r: Rubric, items: string[]) {
   const t = s.t;
   const page = c.addPage('bag', A4, t.soft);
-  const top = head(c, s, page, `Что в сумке · ${issue.hero}`, r);
+  const top = head(c, s, page, `${issue.name.kind === 'he' ? 'Что в карманах' : 'Что в сумке'} · ${issue.hero}`, r);
   const list = items.slice(0, 8);
 
   // The bag: a tote in one line, the issue's colour as a flat fill.

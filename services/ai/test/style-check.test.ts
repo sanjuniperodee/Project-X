@@ -12,7 +12,7 @@ const draft = (patch: Partial<DraftContent>): DraftContent => ({
   lead: 'Этот номер собирали втайне три недели.',
   sections: [],
   cards: [],
-  art: { rubrics: [], tagline: '', horoscope: '', facts: [], quiz: [] },
+  art: { rubrics: [], tagline: '', horoscope: '', facts: [], quiz: [], hero: { kind: '', genitive: '', dative: '', accusative: '', prepositional: '' }, highlights: [] },
   ...patch,
 });
 

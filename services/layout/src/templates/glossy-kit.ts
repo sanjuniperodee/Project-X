@@ -1,5 +1,6 @@
 import type { DraftArt, MagazineRubric } from '@px/contracts';
 import { A4, BLEED, mm, type Box, type Page, type TextStyle } from '../domain/document';
+import type { HeroName } from '../domain/names';
 import type { GlossyTheme } from './glossy-themes';
 import { typeset } from '../domain/text';
 import type { Composer } from './template';
@@ -15,7 +16,10 @@ export const FULL_BLEED: Box = { x: -BLEED, y: -BLEED, w: A4.w + 2 * BLEED, h: A
 
 /** Everything a page builder needs to know about the issue being set. */
 export interface Issue {
+  /** The name as on the cover (nominative). */
   hero: string;
+  /** The same name declined for phrases («знаете Ерлана»), with the hero's kind (she, he, a pair, a company). */
+  name: HeroName;
   occasion: string;
   eventDate: string;
   /** "Декабрь 2026" */

@@ -36,4 +36,11 @@ describe('Claude draft prompt', () => {
     expect(prompt).not.toContain('Заказчик выбрал тон текстов');
     expect(prompt).toContain('Стиль номера');
   });
+
+  it('passes who the hero is and asks for the declined name and the highlights', () => {
+    const prompt = draftPrompt({ product, project: project({ hero: { heroName: 'Ерлан', heroKind: 'he' } }) });
+    expect(prompt).toContain('Кто герой номера: Он');
+    expect(prompt).toContain('Ерлан → Ерлана, Ерлану, Ерлана, Ерлане');
+    expect(prompt).toContain('highlights');
+  });
 });

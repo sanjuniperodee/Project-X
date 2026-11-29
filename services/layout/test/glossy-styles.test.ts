@@ -2,6 +2,7 @@ import type { Draft, LayoutSource } from '@px/contracts';
 import { describe, expect, it } from 'vitest';
 import { hexToRgb, rgbToHsl, vividColor } from '../src/domain/color';
 import { mm } from '../src/domain/document';
+import { heroName } from '../src/domain/names';
 import { FontLibrary } from '../src/infrastructure/fonts';
 import { glossyTemplate } from '../src/templates/glossy';
 import { GLOSSY_STYLES, themeFor } from '../src/templates/glossy-themes';
@@ -62,7 +63,7 @@ describe('Cover Me styles', () => {
   });
 
   it('uses the AI art direction: personal rubric titles, tagline and a horoscope page', () => {
-    const draft = {
+    const draft: Draft = {
       ...f.glossyDraft,
       art: {
         tagline: 'Женщина, которая доходит до озера',
@@ -70,6 +71,7 @@ describe('Cover Me styles', () => {
         rubrics: [{ rubric: 'rules', title: 'Кодекс Айгерим', deck: 'Шесть правил без исключений' }],
         facts: [],
         quiz: [],
+        hero: { kind: '', genitive: '', dative: '', accusative: '', prepositional: '' }, highlights: [],
       },
     };
     const doc = build(withStyle('vogue'), draft);
@@ -330,7 +332,7 @@ describe('Cover Me games: the AI quiz and the words of the search', () => {
   it('prints the AI’s quiz when it is sound and falls back to the answers when it is not', () => {
     const quiz = Array.from({ length: 5 }, (_, i) => ({ question: `Вопрос ИИ ${i + 1}?`, options: [`Верно ${i}`, `Мимо ${i}`, `Совсем мимо ${i}`], answer: i % 3 }));
     const text = (art: object) =>
-      build(withStyle('vogue'), { ...f.glossyDraft, art: { rubrics: [], tagline: '', horoscope: '', facts: [], quiz: [], ...art } })
+      build(withStyle('vogue'), { ...f.glossyDraft, art: { rubrics: [], tagline: '', horoscope: '', facts: [], quiz: [], hero: { kind: '', genitive: '', dative: '', accusative: '', prepositional: '' }, highlights: [], ...art } })
         .pages.find((p) => p.kind === 'quiz')!
         .elements.flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : []))
         .join(' | ');
@@ -346,7 +348,7 @@ describe('Cover Me games: the AI quiz and the words of the search', () => {
     const source = withStyle('vogue');
     const photos: PhotoLibrary = { get: (ref) => ({ key: `${ref.id}.jpg`, width: 900, height: 1200 }) };
     const c = new Composer({ product: f.products.glossy, source, draft: f.glossyDraft, photos }, fonts);
-    const words = puzzleWords(c, { hero: 'Айгерим', occasion: '', eventDate: '', month: '', templateDraft: false, art: undefined }, ['Ураган', 'Стена']);
+    const words = puzzleWords(c, { hero: 'Айгерим', name: heroName('Айгерим', 'she'), occasion: '', eventDate: '', month: '', templateDraft: false, art: undefined }, ['Ураган', 'Стена']);
     expect(words.slice(0, 4)).toEqual(['АЙГЕРИМ', 'АЛМАТЫ', 'УРАГАН', 'СТЕНА']);
     expect(words).toContain('СМЕЛАЯ');
     expect(words).toContain('БЕШБАРМАК');
@@ -361,7 +363,7 @@ describe('Cover Me pages of one idea and restraint', () => {
     const source = f.glossyFullSource();
     return { ...source, answers: { ...source.answers, favorites: { ...source.answers.favorites, playlist: 'Ninety One — Mooz\nЗемфира — Хочешь?' } } };
   };
-  const draft: Draft = { ...f.glossyDraft, art: { rubrics: [], tagline: '', horoscope: '', facts, quiz: [] } };
+  const draft: Draft = { ...f.glossyDraft, art: { rubrics: [], tagline: '', horoscope: '', facts, quiz: [], hero: { kind: '', genitive: '', dative: '', accusative: '', prepositional: '' }, highlights: [] } };
   const deep = (list: ReturnType<typeof build>['pages'][number]['elements']): typeof list => list.flatMap((e) => (e.type === 'group' ? [e, ...deep(e.elements)] : [e]));
 
   it('sets the bag, the playlist and the facts from the answers, and the blitz does not repeat the bag', () => {

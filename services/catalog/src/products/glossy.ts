@@ -88,6 +88,18 @@ export const glossy: ProductInput = {
       fields: [
         { id: 'heroName', type: 'text', label: 'Имя героя на обложке', placeholder: 'Айгерим', required: true, demo: true },
         {
+          id: 'heroKind',
+          type: 'select',
+          label: 'Кто герой номера',
+          hint: 'Чтобы тексты номера говорили о герое в правильном роде.',
+          options: [
+            { value: 'she', label: 'Она' },
+            { value: 'he', label: 'Он' },
+            { value: 'pair', label: 'Пара' },
+            { value: 'group', label: 'Семья или компания' },
+          ],
+        },
+        {
           id: 'occasion',
           type: 'select',
           label: 'Повод',

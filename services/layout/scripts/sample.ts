@@ -144,6 +144,8 @@ const landingDraft: Draft = {
       'Пробежала марафон в 2024 году',
     ],
     quiz: [],
+    hero: { kind: 'she', genitive: 'Айгерим', dative: 'Айгерим', accusative: 'Айгерим', prepositional: 'Айгерим' },
+    highlights: [],
   },
   generator: 'claude:sample',
   generatedAt: '2026-11-28T10:00:00.000Z',

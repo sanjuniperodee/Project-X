@@ -43,6 +43,44 @@ export const MagazineRubric = z.enum(MAGAZINE_RUBRICS);
 export type MagazineRubric = z.infer<typeof MagazineRubric>;
 
 /**
+ * Rubrics the art direction can bring forward (art.highlights): the ones the issue can open with after the
+ * interview. Not the interview itself, the photo story, the guest games or the letter (it closes the issue).
+ */
+export const HIGHLIGHT_RUBRICS = [
+  'dossier',
+  'blitz',
+  'tastes',
+  'bag',
+  'playlist',
+  'facts',
+  'timeline',
+  'thenNow',
+  'people',
+  'places',
+  'numbers',
+  'horoscope',
+  'rules',
+  'friends',
+] as const satisfies readonly MagazineRubric[];
+
+/** Who the issue is about: she, he, a couple, a family or a company ('' when unknown). */
+export const HERO_KINDS = ['she', 'he', 'pair', 'group'] as const;
+export type HeroKind = (typeof HERO_KINDS)[number];
+
+/**
+ * The hero's name as written on the cover, declined for the phrases of the layout («знаете Ерлана»,
+ * «из жизни Ерлана», «об Айгерим»). Empty strings: the layout declines by itself or keeps the name as is.
+ */
+export const DraftHero = z.object({
+  kind: z.enum([...HERO_KINDS, '']).default(''),
+  genitive: z.string().default(''),
+  dative: z.string().default(''),
+  accusative: z.string().default(''),
+  prepositional: z.string().default(''),
+});
+export type DraftHero = z.infer<typeof DraftHero>;
+
+/**
  * Art direction written by the AI for this one issue: personal rubric titles instead of
  * the generic ones, a line under the masthead, a playful horoscope, a quiz. Layouts fall back to
  * their own wording for anything empty, so every field is optional.
@@ -60,6 +98,13 @@ export const DraftArt = z.object({
    * index of the right one. Empty when the AI wrote none: the layout builds its own from the answers.
    */
   quiz: z.array(z.object({ question: z.string(), options: z.array(z.string()), answer: z.number().int() })).default([]),
+  /** The hero's kind and declined name (see DraftHero). */
+  hero: DraftHero.default({ kind: '', genitive: '', dative: '', accusative: '', prepositional: '' }),
+  /**
+   * Up to three rubrics (HIGHLIGHT_RUBRICS) where this hero's material is the most alive, best first:
+   * the layout sets them right after the interview unless the customer chose the opening rubrics.
+   */
+  highlights: z.array(z.string()).default([]),
 });
 export type DraftArt = z.infer<typeof DraftArt>;
 

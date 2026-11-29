@@ -1,4 +1,5 @@
 import { A4, mm } from '../domain/document';
+import { isMany } from '../domain/names';
 import { label, lockup, rng, sprinkle, tape, tilt } from './glossy-decor';
 import { BOTTOM, CONTENT, folio, GUTTER, MARGIN, plural, TOP, type Issue, type Styles } from './glossy-kit';
 import type { Composer } from './template';
@@ -18,14 +19,14 @@ export interface QuizQuestion {
 
 const CITIES = ['Алматы', 'Астана', 'Шымкент', 'Караганда', 'Актобе', 'Тараз', 'Павлодар'];
 const SIGNS = ['Овен', 'Телец', 'Близнецы', 'Рак', 'Лев', 'Дева', 'Весы', 'Скорпион', 'Стрелец', 'Козерог', 'Водолей', 'Рыбы'];
-const DECOYS: Array<{ step: string; field: string; question: (hero: string) => string; decoys: string[] }> = [
+const DECOYS: Array<{ step: string; field: string; question: (many: boolean) => string; decoys: string[] }> = [
   { step: 'favorites', field: 'drink', question: () => 'Что в чашке?', decoys: ['Зелёный чай с молоком', 'Какао с зефирками', 'Вода с лимоном', 'Тархун со льдом'] },
   { step: 'favorites', field: 'phrase', question: () => 'Коронная фраза?', decoys: ['«Я подумаю»', '«Ещё пять минуточек»', '«Ой, всё»', '«Так исторически сложилось»'] },
   { step: 'favorites', field: 'place', question: () => 'Место силы?', decoys: ['Диван и плед', 'Торговый центр в субботу', 'Балкон с видом на двор', 'Очередь в ЦОНе'] },
   { step: 'favorites', field: 'music', question: () => 'Что играет в наушниках?', decoys: ['Подкасты про бизнес', 'Звуки дождя, 10 часов', 'Радио «Ретро»', 'Гимн, каждое утро'] },
   { step: 'favorites', field: 'food', question: () => 'Любимое блюдо?', decoys: ['Суши-сет на двоих', 'Борщ со сметаной', 'Пицца «Четыре сыра»', 'Салат «Цезарь» без соуса'] },
-  { step: 'favorites', field: 'film', question: () => 'Что пересматривает в сотый раз?', decoys: ['«Один дома»', '«Титаник»', '«Иван Васильевич меняет профессию»', '«Интерстеллар»'] },
-  { step: 'interview', field: 'dream', question: () => 'О чём мечтает?', decoys: ['Наконец выспаться', 'Домик у моря', 'Научиться говорить «нет»', 'Свой подкаст'] },
+  { step: 'favorites', field: 'film', question: (many) => `Что ${many ? 'пересматривают' : 'пересматривает'} в сотый раз?`, decoys: ['«Один дома»', '«Титаник»', '«Иван Васильевич меняет профессию»', '«Интерстеллар»'] },
+  { step: 'interview', field: 'dream', question: (many) => `О чём ${many ? 'мечтают' : 'мечтает'}?`, decoys: ['Наконец выспаться', 'Домик у моря', 'Научиться говорить «нет»', 'Свой подкаст'] },
 ];
 
 /**
@@ -49,11 +50,11 @@ export function quizQuestions(c: Composer, issue: Issue, sign: string | undefine
   const short = (v: string) => v.replace(/[.]$/, '').trim();
   const raw: Array<{ question: string; right: string; decoys: string[] }> = [];
   const city = short(m.text('hero', 'city'));
-  if (city) raw.push({ question: `Где живёт ${issue.hero}?`, right: city, decoys: pick(CITIES.filter((x) => x.toLowerCase() !== city.toLowerCase()), 2) });
+  if (city) raw.push({ question: `${isMany(issue.name) ? 'Где живут' : 'Где живёт'} ${issue.hero}?`, right: city, decoys: pick(CITIES.filter((x) => x.toLowerCase() !== city.toLowerCase()), 2) });
   if (sign) raw.push({ question: 'Кто по гороскопу?', right: sign, decoys: pick(SIGNS.filter((x) => x !== sign), 2) });
   for (const d of DECOYS) {
     const right = short(m.text(d.step, d.field));
-    if (right && right.length <= 46) raw.push({ question: d.question(issue.hero), right, decoys: pick(d.decoys, 2) });
+    if (right && right.length <= 46) raw.push({ question: d.question(isMany(issue.name)), right, decoys: pick(d.decoys, 2) });
   }
   // A fact with a number: the right number between a smaller and a larger one.
   const numeric = facts.find((f) => /^\d{1,6}$/.test(f.value.trim()) && f.label.length <= 60);
@@ -75,7 +76,7 @@ export function quizPage(c: Composer, s: Styles, issue: Issue, questions: QuizQu
   const t = s.t;
   const page = c.addPage('quiz', A4, t.soft);
   const used = lockup(c, s, page, 'Тест', 'для гостей', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { maxSize: 96 });
-  const sub = c.fit(page, `Насколько хорошо вы знаете ${issue.hero}? Отвечайте честно, не подглядывая в номер`, { ...s.deck, size: 14 }, { x: MARGIN, y: TOP + used + mm(1), w: CONTENT.w * 0.8, h: mm(13) }, { minSize: 10, maxLines: 2 });
+  const sub = c.fit(page, `Насколько хорошо вы знаете ${issue.name.acc}? Отвечайте честно, не подглядывая в номер`, { ...s.deck, size: 14 }, { x: MARGIN, y: TOP + used + mm(1), w: CONTENT.w * 0.8, h: mm(13) }, { minSize: 10, maxLines: 2 });
   const top = TOP + used + sub + mm(7);
   const footer = mm(34);
   const rows = Math.ceil(questions.length / 2);
@@ -173,7 +174,7 @@ export function puzzlePage(c: Composer, s: Styles, issue: Issue, words: string[]
   const page = c.addPage('puzzle', A4, t.accent);
   const second = t.cover === 'tabloid' ? t.soft : t.cover === 'noir' ? t.paper : t.ink;
   const used = lockup(c, s, page, 'Найди', 'слова', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { color: t.onAccent, scriptColor: second, maxSize: 96 });
-  const sub = c.fit(page, `В квадрате ${plural(placed.length, ['спрятано', 'спрятаны', 'спрятано'])} ${placed.length} ${plural(placed.length, ['слово', 'слова', 'слов'])} из жизни ${issue.hero}: по горизонтали, вертикали и диагонали`, { ...s.deck, size: 14, color: t.onAccent }, { x: MARGIN, y: TOP + used + mm(1), w: CONTENT.w * 0.8, h: mm(13) }, { minSize: 10, maxLines: 2 });
+  const sub = c.fit(page, `В квадрате ${plural(placed.length, ['спрятано', 'спрятаны', 'спрятано'])} ${placed.length} ${plural(placed.length, ['слово', 'слова', 'слов'])} из жизни ${issue.name.gen}: по горизонтали, вертикали и диагонали`, { ...s.deck, size: 14, color: t.onAccent }, { x: MARGIN, y: TOP + used + mm(1), w: CONTENT.w * 0.8, h: mm(13) }, { minSize: 10, maxLines: 2 });
   const top = TOP + used + sub + mm(9);
   const side = Math.min(CONTENT.w - mm(30), A4.h - BOTTOM - mm(46) - top);
   const sheet = { x: (A4.w - side) / 2 - mm(7), y: top, w: side + mm(14), h: side + mm(14) };

@@ -93,7 +93,7 @@ function classicCover(c: Composer, s: Styles, issue: Issue, photo: PhotoRef | un
 }
 
 /**
- * «30 · BIRTHDAY EDITION» on the cover of a birthday or jubilee issue: the number the party is
+ * «30 · BIRTHDAY EDITION» (or «JUBILEE EDITION») on the cover of a birthday or jubilee issue: the number the party is
  * about, set large, right-aligned at `right`.
  */
 function ageBlock(c: Composer, s: Styles, page: ReturnType<Composer['addPage']>, issue: Issue, right: number, y: number, color: string) {
@@ -101,7 +101,7 @@ function ageBlock(c: Composer, s: Styles, page: ReturnType<Composer['addPage']>,
   const t = s.t;
   const w = mm(52);
   const used = c.fit(page, String(issue.age), { font: t.fonts.numeral, size: 66, leading: 0.95, color, align: 'right' }, { x: right - w, y, w, h: mm(26) }, { minSize: 40, maxLines: 1 });
-  c.fit(page, 'Birthday', { font: t.fonts.sansSemi, size: 8, leading: 1.2, color, align: 'right', tracking: 3, uppercase: true }, { x: right - w, y: y + used + mm(1), w, h: mm(4) }, { minSize: 6, maxLines: 1 });
+  c.fit(page, /юбил/i.test(issue.occasion) ? 'Jubilee' : 'Birthday', { font: t.fonts.sansSemi, size: 8, leading: 1.2, color, align: 'right', tracking: 3, uppercase: true }, { x: right - w, y: y + used + mm(1), w, h: mm(4) }, { minSize: 6, maxLines: 1 });
   c.fit(page, 'edition', { font: t.fonts.sansSemi, size: 8, leading: 1.2, color, align: 'right', tracking: 3, uppercase: true }, { x: right - w, y: y + used + mm(5.2), w, h: mm(4) }, { minSize: 6, maxLines: 1 });
 }
 

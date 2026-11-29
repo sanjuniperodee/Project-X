@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { DraftContent, MAGAZINE_RUBRICS, textToneOf, type EventPayload } from '@px/contracts';
+import { DraftContent, HERO_KINDS, HIGHLIGHT_RUBRICS, MAGAZINE_RUBRICS, textToneOf, type EventPayload } from '@px/contracts';
 import { checkStyle, describeIssues, type StyleIssue } from '../domain/style-check';
 import { describeProject } from '../prompts/describe';
 import { PRODUCT_INSTRUCTIONS, revisionBrief, SYSTEM_PROMPT, toneBrief } from '../prompts/instructions';
@@ -35,7 +35,7 @@ const DRAFT_JSON_SCHEMA = {
     art: {
       type: 'object',
       additionalProperties: false,
-      required: ['rubrics', 'tagline', 'horoscope', 'facts', 'quiz'],
+      required: ['rubrics', 'tagline', 'horoscope', 'facts', 'quiz', 'hero', 'highlights'],
       properties: {
         rubrics: {
           type: 'array',
@@ -58,6 +58,19 @@ const DRAFT_JSON_SCHEMA = {
             properties: { question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }, answer: { type: 'integer' } },
           },
         },
+        hero: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['kind', 'genitive', 'dative', 'accusative', 'prepositional'],
+          properties: {
+            kind: { type: 'string', enum: [...HERO_KINDS, ''] },
+            genitive: { type: 'string' },
+            dative: { type: 'string' },
+            accusative: { type: 'string' },
+            prepositional: { type: 'string' },
+          },
+        },
+        highlights: { type: 'array', items: { type: 'string', enum: [...HIGHLIGHT_RUBRICS] } },
       },
     },
   },

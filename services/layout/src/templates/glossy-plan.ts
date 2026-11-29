@@ -1,3 +1,4 @@
+import type { DraftArt } from '@px/contracts';
 import { asText, type Materials } from '../domain/materials';
 import { plural } from './glossy-kit';
 
@@ -83,8 +84,15 @@ export interface Arrangement {
   skipped: ReadonlySet<RubricId>;
 }
 
-/** The customer's arrangement: «Чего в номере больше», «С чего начать номер», «Без каких рубрик обойтись». */
-export function arrangement(m: Materials): Arrangement {
+/**
+ * The customer's arrangement: «Чего в номере больше», «С чего начать номер», «Без каких рубрик обойтись».
+ * When the customer did not choose the opening rubrics, the art direction's highlights (the rubrics where this
+ * hero's material is the most alive) follow the interview (and the rubric the customer's focus brought forward),
+ * in the model's order; a highlight without material
+ * drops out with the other empty rubrics when the issue is built. The customer's choices always win, skipped
+ * rubrics stay out, the letter stays last.
+ */
+export function arrangement(m: Materials, art?: Pick<DraftArt, 'highlights'>): Arrangement {
   const focusAnswer = m.text('issue', 'focus');
   const focus: Focus = focusAnswer === 'photos' || focusAnswer === 'stories' ? focusAnswer : 'balance';
   const skipped = new Set<RubricId>(rubricIds(m.step('issue').skipRubrics).filter((id) => id !== 'interview'));
@@ -93,9 +101,22 @@ export function arrangement(m: Materials): Arrangement {
   if (focus === 'photos') base = moveAfter(base, 'photos', 'interview');
   if (focus === 'stories') base = moveAfter(base, 'friends', 'interview');
   const first = rubricIds(m.step('issue').firstRubrics);
+  if (first.length === 0) {
+    // After the interview, or after what «Чего в номере больше» already brought forward.
+    const anchor: RubricId = focus === 'photos' ? 'photos' : focus === 'stories' ? 'friends' : 'interview';
+    const highlights = [...new Set(rubricIds(art?.highlights))].filter((id) => !UNMOVABLE.has(id) && id !== anchor).slice(0, 3);
+    // Best first: inserted in reverse, so the first highlight ends up first. One that already comes earlier
+    // (the dossier opens the issue) stays where it is.
+    for (const id of [...highlights].reverse()) {
+      if (base.indexOf(id) > base.indexOf(anchor)) base = moveAfter(base, id, anchor);
+    }
+  }
   const order = [...new Set([...first, ...base])].filter((id) => !skipped.has(id));
   return { focus, order, skipped };
 }
+
+/** Rubrics the highlights never move: the interview opens, the photo story and games follow the plan, the letter closes. */
+const UNMOVABLE: ReadonlySet<RubricId> = new Set(['interview', 'photos', 'games', 'letter']);
 
 function rubricIds(value: unknown): RubricId[] {
   if (!Array.isArray(value)) return [];
