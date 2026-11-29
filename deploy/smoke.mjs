@@ -149,7 +149,7 @@ if (process.env.ADMIN_USER && process.env.ADMIN_PASSWORD) {
   if (denied.status !== 401) throw new Error(`/admin without auth → ${denied.status}, expected 401`);
   const html = await (await page('/admin', { headers: { authorization: auth } })).text();
   if (!html.includes('Смоук')) throw new Error('/admin list does not show the new order');
-  await page(`/admin/${created.id}`, { headers: { authorization: auth } });
+  await page(`/admin/orders/${created.id}`, { headers: { authorization: auth } });
   log('/admin: 401 without auth, order visible in list and on its page');
 }
 
