@@ -239,17 +239,41 @@ describe('Cover Me collage pages', () => {
   const page = (doc: ReturnType<typeof build>, kind: string) => open(doc.pages.find((p) => p.kind === kind)!.elements);
   const words = (list: El[]) => list.flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : [])).join(' ');
 
-  it.each(GLOSSY_STYLES)('lays the favourites out as things: a player, a ticket, a postcard, a receipt, a plate, a message (%s)', (style) => {
-    const doc = build(withStyle(style));
-    const tastes = doc.pages.find((p) => p.kind === 'tastes')!;
-    // Six objects, each turned a little.
-    expect(tastes.elements.filter((e) => e.type === 'group' && e.elements.length > 3 && e.rotate !== 0)).toHaveLength(6);
+  it.each(GLOSSY_STYLES)('features one favourite and prints every supplied value (%s)', (style) => {
+    const source = withStyle(style);
+    const doc = build(source);
     const text = words(page(doc, 'tastes')).toLowerCase();
-    for (const mark of ['любимое', 'сейчас играет', 'билет', 'место силы', 'итого', 'блюдо дня', 'доставлено']) expect(text).toContain(mark);
-    expect(text).toContain('ninety one');
+    const marks = ['сейчас играет', 'кино · билет'].filter(mark => text.includes(mark));
+    expect(marks).toEqual([style === 'tabloid' ? 'кино · билет' : 'сейчас играет']);
+    for (const value of Object.values(source.answers.favorites!)) expect(text).toContain(String(value).toLowerCase());
   });
 
-  it('stands the hero in the middle of «Цифры» and «Одним словом» as a straight photo, never cut out', () => {
+  it('uses full-width type for a pair of numbers and keeps both captions', () => {
+    const source = withStyle('vogue');
+    const facts = [{ value: '17', label: 'стран' }, { value: '1 200 000', label: 'шагов по горам' }];
+    const doc = build({ ...source, answers: { ...source.answers, numbers: { facts } } });
+    expect(doc.pages).toHaveLength(24);
+    const numbers = page(doc, 'numbers');
+    expect(numbers.some(e => e.type === 'image')).toBe(false);
+    for (const fact of facts) {
+      expect(words(numbers)).toContain(fact.value);
+      expect(words(numbers)).toContain(fact.label);
+    }
+  });
+
+  it('keeps dates written with a season in chronological order and prints the attached photo', () => {
+    const source = withStyle('vogue');
+    const events = [
+      { year: '2018', title: 'Получила диплом' },
+      { year: '1996', title: 'Родилась в Караганде' },
+      { year: 'Осень 2014', title: 'Первый курс', photo: [{ id: 'autumn', url: '/api/media/files/autumn.jpg' }] },
+    ];
+    const timeline = page(build({ ...source, answers: { ...source.answers, timeline: { events } } }), 'timeline');
+    expect(words(timeline)).toMatch(/Родилась в Караганде.*Первый курс.*Получила диплом/);
+    expect(timeline.filter(e => e.type === 'image').map(e => e.photo.key)).toEqual(['autumn.jpg']);
+  });
+
+  it('frames portraits on «Цифры» and «Одним словом» without cutting them out', () => {
     const plain = build(withStyle('vogue'));
     const used = new Set<string>();
     for (const kind of ['numbers', 'words']) {
@@ -274,14 +298,12 @@ describe('Cover Me collage pages', () => {
     expect(Math.abs(personCentre - (numbers.box.x + numbers.box.w / 2))).toBeLessThan(1);
   });
 
-  it('sets every friend’s word on a label and the rules on a notebook sheet', () => {
+  it('sets every friend’s word on a label and gives each short rule its own numbered block', () => {
     const doc = build(withStyle('tender'));
     expect(words(page(doc, 'words'))).toContain('УРАГАН');
     expect(words(page(doc, 'words'))).toContain('— Әсел Нұрланқызы');
-    const rules = doc.pages.find((p) => p.kind === 'rules')!;
-    const sheet = rules.elements.find((e) => e.type === 'group' && e.elements.some((x) => x.type === 'ellipse'));
-    expect(sheet).toBeDefined();
-    expect(words(page(doc, 'rules'))).toContain('Никогда не опаздывать на плов');
+    const text = words(page(doc, 'rules'));
+    expect(text).toMatch(/01 Никогда не опаздывать на плов 02 Говорить правду, даже когда неудобно 03 Каждое лето — новые горы/);
   });
 });
 

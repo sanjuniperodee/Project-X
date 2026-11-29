@@ -1,95 +1,137 @@
 import { luminance } from '../domain/color';
-import { A4, BLEED, mm, type PhotoRef } from '../domain/document';
-import { countLockup, figure, hasFigure, label, lockup, rng, sprinkle } from './glossy-decor';
-import { plural } from './glossy-kit';
+import { A4, BLEED, mm, type Box, type PhotoRef } from '../domain/document';
+import { figure, hasFigure, label, lockup, rng, sprinkle } from './glossy-decor';
 import { BOTTOM, CONTENT, folio, GUTTER, MARGIN, TOP, type Issue, type Styles } from './glossy-kit';
-import { tasteObject, type Taste } from './glossy-objects';
+import { tasteObject } from './glossy-objects';
 import type { Composer } from './template';
 
-/**
- * Collage pages of Cover Me: rubrics composed as a poster (a colour field, a huge title lockup,
- * the hero cut out as a sticker, things and labels laid around) instead of a text page.
- */
 type Rubric = { title: string; deck: string };
-const FULL = { x: -BLEED, y: -BLEED, w: A4.w + 2 * BLEED, h: A4.h + 2 * BLEED };
 
 /** Subtitle under a lockup: the rubric's own (AI) title in italic. */
 function subtitle(c: Composer, s: Styles, page: ReturnType<Composer['addPage']>, text: string, y: number, color: string, width = CONTENT.w * 0.78): number {
   return c.fit(page, text, { ...s.deck, size: 15, color }, { x: MARGIN, y, w: width, h: mm(14) }, { minSize: 10, maxLines: 2 });
 }
 
-const TASTES: Record<string, Taste> = { Еда: 'food', Напиток: 'drink', Музыка: 'music', Кино: 'film', Место: 'place', 'Коронная фраза': 'phrase' };
+type Favourite = { label: string; value: string };
 
-/** «Любимое»: every favourite as a thing on the table. */
-export function tastesCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, items: Array<{ label: string; value: string }>, first: boolean) {
+export function tastesCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, items: Favourite[], first: boolean) {
   const t = s.t;
-  const page = c.addPage('tastes', A4, t.soft);
-  const glow = t.cover === 'tabloid' ? t.card : t.accent;
-  let top = TOP;
-  if (first) {
-    const used = lockup(c, s, page, 'Любимое', 'навсегда', { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(40) }, { maxSize: 92 });
-    const sub = subtitle(c, s, page, r.title, TOP + used + mm(1), t.ink);
-    top = TOP + used + sub + mm(6);
+  const page = c.addPage('tastes', A4, t.paper);
+  const longest = items.reduce((best, item) => item.value.length > best.value.length ? item : best);
+  const custom = first && issue.art?.rubrics.some(entry => entry.rubric === 'tastes' && entry.title.trim());
+  const title = custom ? r.title : 'Любимое';
+  let y = TOP;
+  if (custom) y += c.fit(page, 'Любимое', s.kicker, { x: MARGIN, y, w: CONTENT.w, h: mm(6) }, { minSize: 7, maxLines: 1 }) + mm(3);
+  y += c.fit(page, title, { ...s.headline, size: first ? 46 : 28 }, { x: MARGIN, y, w: CONTENT.w, h: mm(35) }, { minSize: 17, maxLines: 2 });
+  if (first && r.deck) y += mm(3) + c.fit(page, r.deck, s.deck, { x: MARGIN, y: y + mm(3), w: CONTENT.w, h: mm(15) }, { minSize: 9, maxLines: 2 });
+  y += mm(10);
+  if (items.length <= 3) {
+    // A small selection reads as a spread of its own: one central favourite and a pair beneath.
+    const lead = items.find(item => item.label === 'Коронная фраза') ?? items.find(item => item.label === 'Место') ?? longest;
+    const pair = items.filter(item => item !== lead);
+    const h = (A4.h - BOTTOM - y) * (pair.length ? 0.62 : 1);
+    c.rect(page, { x: -BLEED, y, w: A4.w + 2 * BLEED, h }, t.dark);
+    c.fit(page, lead.label, { ...s.label, size: 10, color: t.onDark, align: 'center' },
+      { x: MARGIN, y: y + mm(7), w: CONTENT.w, h: mm(6) }, { minSize: 8, maxLines: 1 });
+    c.fit(page, lead.value, { font: t.fonts.displayItalic, size: 94, color: t.onDark, leading: 1.08, align: 'center' },
+      { x: MARGIN, y: y + mm(15), w: CONTENT.w, h: h - mm(24) }, { minSize: 14, maxLines: 7, verticalAlign: 'middle' });
+    y += h + mm(8);
+    pair.forEach((item, i) => {
+      const w = (CONTENT.w - GUTTER * (pair.length - 1)) / pair.length;
+      const x = MARGIN + i * (w + GUTTER);
+      c.fit(page, item.label, s.label, { x, y, w, h: mm(8) }, { minSize: 7, maxLines: 2 });
+      c.fit(page, item.value, { font: t.fonts.display, size: 42, leading: 1.1, color: t.ink },
+        { x, y: y + mm(10), w, h: A4.h - BOTTOM - y - mm(10) }, { minSize: 10, maxLines: 8 });
+    });
+    folio(c, s, page, issue);
+    return;
   }
-  const random = rng(`${issue.hero}:tastes:${first}`);
-  const rows = Math.ceil(items.length / 2);
-  const area = A4.h - BOTTOM - mm(4) - top;
-  const stagger = rows > 1 ? mm(7) : 0;
-  const cellH = Math.min(mm(72), (area - stagger) / rows);
-  const cellW = (CONTENT.w - GUTTER) / 2;
-  const offset = (area - stagger - cellH * rows) / 2;
-  items.forEach((item, i) => {
-    const col = i % 2;
-    const lone = i === items.length - 1 && items.length % 2 === 1;
-    const box = {
-      x: lone ? MARGIN + cellW / 2 + GUTTER / 2 : MARGIN + col * (cellW + GUTTER) + mm(2),
-      y: top + offset + Math.floor(i / 2) * cellH + (col === 1 ? stagger : 0) + mm(3),
-      w: cellW - mm(4),
-      h: cellH - mm(6),
-    };
-    const angle = (i % 2 === 0 ? -1 : 1) * (1.2 + random() * 2.6);
-    tasteObject(c, s, page, TASTES[item.label] ?? 'note', box, item.label, item.value, angle);
+  // The tabloid leads with a cinema ticket when both cinema and music were supplied.
+  const priorities = t.cover === 'tabloid' ? ['Кино', 'Музыка'] : ['Музыка', 'Кино'];
+  const object = priorities.map(label => items.find(item => item.label === label && item.value.length <= 24)).find(Boolean);
+  const feature = longest.value.length > 38 ? longest : object;
+  let rest = items;
+  if (feature) {
+    const h = (A4.h - BOTTOM - y) * 0.43;
+    if (feature === object) {
+      tasteObject(c, s, page, feature.label === 'Музыка' ? 'music' : 'film',
+        { x: MARGIN + mm(2), y, w: CONTENT.w - mm(4), h: Math.min(h, mm(74)) }, feature.label, feature.value, 0);
+      y += Math.min(h, mm(74));
+    } else {
+      c.rect(page, { x: -BLEED, y, w: A4.w + 2 * BLEED, h }, t.soft);
+      c.fit(page, feature.label, { ...s.label, color: t.ink }, { x: MARGIN, y: y + mm(5), w: CONTENT.w, h: mm(5) }, { minSize: 7, maxLines: 1 });
+      c.fit(page, feature.value, { font: t.fonts.displayItalic, color: t.ink, size: 46, leading: 1.08 },
+        { x: MARGIN, y: y + mm(12), w: CONTENT.w, h: h - mm(18) }, { minSize: 14, maxLines: 7, verticalAlign: 'middle' });
+      y += h + mm(4);
+    }
+    rest = items.filter(item => item !== feature);
+  }
+  const rowH = (A4.h - BOTTOM - y) / rest.length;
+  const labelW = CONTENT.w * 0.23;
+  rest.forEach((item, i) => {
+    const row = y + i * rowH;
+    c.line(page, { x: MARGIN, y: row }, { x: A4.w - MARGIN, y: row }, t.hairline);
+    c.fit(page, item.label, { ...s.label, size: 9, color: t.ink }, { x: MARGIN, y: row, w: labelW, h: rowH }, { minSize: 7, maxLines: 2, verticalAlign: 'middle' });
+    c.fit(page, item.value, { font: t.fonts.display, size: feature ? 28 : 58, leading: 1.05, color: t.ink },
+      { x: MARGIN + labelW + GUTTER, y: row + mm(2), w: CONTENT.w - labelW - GUTTER, h: rowH - mm(4) }, { minSize: 10, maxLines: 6, verticalAlign: 'middle' });
   });
-  sprinkle(page, s, `${issue.hero}:tastes:s:${first}`, [
-    { x: A4.w - MARGIN - mm(8), y: top + offset + cellH * 0.96 },
-    { x: MARGIN + mm(6), y: top + offset + cellH * (rows - 0.08) },
-    { x: A4.w / 2, y: top + offset + cellH * (rows > 2 ? 2.02 : 1.0) },
-  ], mm(15));
   folio(c, s, page, issue);
 }
 
-/**
- * «В цифрах»: the hero cut out in the middle of a dark page with a glow behind, the facts in
- * two columns either side. For up to six facts and a photo; false when it does not apply.
- */
-export function numbersCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, facts: Array<{ value: string; label: string }>, photo: PhotoRef | undefined): boolean {
-  if (!photo || facts.length > 6 || facts.length < 2) return false;
+type Fact = { value: string; label: string };
+
+export function numbersCollage(c: Composer, s: Styles, issue: Issue, r: Rubric, facts: Fact[], photo: PhotoRef | undefined, first: boolean) {
   const t = s.t;
-  const page = c.addPage('numbers', A4, t.dark);
-  const flat = t.dark === t.accent;
-  const hot = flat ? t.darkAccent : t.accent;
-  // «TOP 6 фактов о тебе»: the count of the facts on the page, the hero addressed directly.
-  const used = countLockup(c, s, page, 'Top', String(facts.length), [plural(facts.length, ['факт', 'факта', 'фактов']), 'о тебе'], { x: MARGIN, y: TOP - mm(4), w: CONTENT.w, h: mm(60) }, { color: t.onDark, countColor: hot, size: 92 });
-  const sub = subtitle(c, s, page, r.title, TOP + used + mm(2), t.onDark, CONTENT.w * 0.5);
-  const top = TOP + used + sub + mm(8);
-  const col = mm(47);
-  const fw = A4.w - 2 * MARGIN - 2 * col + mm(10);
-  figure(c, s, page, photo, { x: (A4.w - fw) / 2, y: top + mm(4), w: fw, h: A4.h + BLEED - top - mm(4) + (hasFigure(photo) ? 0 : -BLEED - BOTTOM - mm(6)) });
-  const left = Math.ceil(facts.length / 2);
-  const rows = Math.max(left, facts.length - left);
-  const step = (A4.h - BOTTOM - mm(6) - top) / rows;
-  facts.forEach((fact, i) => {
-    const right = i >= left;
-    const row = right ? i - left : i;
-    const x = right ? A4.w - MARGIN - col : MARGIN;
-    const y = top + row * step + (right ? step * 0.28 : 0);
-    const align = right ? 'right' : 'left';
-    const h = c.fit(page, fact.value, { font: t.fonts.numeral, size: 58, leading: 1, color: i % 2 === 0 ? t.onDark : hot, align }, { x, y, w: col, h: mm(24) }, { minSize: 26, maxLines: 1 });
-    c.line(page, { x: right ? x + col - mm(12) : x, y: y + h + mm(2) }, { x: right ? x + col : x + mm(12), y: y + h + mm(2) }, hot, 1.2);
-    c.fit(page, fact.label, { font: t.fonts.sansSemi, size: 9.5, leading: 1.3, color: t.onDark, align }, { x, y: y + h + mm(5), w: col, h: step - h - mm(12) }, { minSize: 7, maxLines: 4 });
-  });
-  folio(c, s, page, issue, undefined, t.darkRule);
-  return true;
+  const poster = facts.length <= 3;
+  const portrait = !poster && facts.length <= 6 && photo;
+  const page = c.addPage('numbers', A4, portrait ? t.paper : t.dark);
+  const ink = portrait ? t.ink : t.onDark;
+  const highlight = portrait ? t.accent : t.darkAccent;
+  const rule = portrait ? t.hairline : t.darkRule;
+  let top = TOP + c.fit(page, r.title, { ...s.headline, size: first ? 42 : 26, color: ink },
+    { x: MARGIN, y: TOP, w: CONTENT.w, h: mm(36) }, { minSize: 17, maxLines: 2 });
+  if (first && r.deck) top += mm(3) + subtitle(c, s, page, r.deck, top + mm(3), ink);
+  top += mm(10);
+  const area = { x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top };
+  const setFact = (fact: Fact, box: Box, size: number, accented: boolean) => {
+    c.line(page, { x: box.x, y: box.y }, { x: box.x + box.w, y: box.y }, rule, 0.75);
+    const caption = { font: t.fonts.sansSemi, size: Math.min(21, Math.max(12, size / 5)), leading: 1.15, color: ink };
+    const captionH = c.measure([{ text: fact.label, style: { ...caption, size: 9 } }], box.w);
+    const numeralH = Math.min(box.h * 0.62, box.h - captionH - mm(10));
+    const numH = c.fit(page, fact.value, { font: t.fonts.numeral, size, leading: 1.08, color: accented ? highlight : ink },
+      { ...box, y: box.y + mm(2), h: numeralH }, { minSize: 10, maxLines: 1 });
+    const y = box.y + numH + mm(4) + Math.min(numH * 0.06, mm(4));
+    c.fit(page, fact.label, caption,
+      { ...box, y, h: box.y + box.h - y - mm(2) }, { minSize: 8, maxLines: 6 });
+  };
+  if (poster) {
+    const h = area.h / facts.length;
+    facts.forEach((fact, i) => setFact(fact, { ...area, y: top + i * h, h }, 232, i === 0));
+  } else {
+    // Give the widest numeral an uninterrupted line. A portrait and the smaller numbers share the rest.
+    const width = (fact: Fact) => c.metrics.width(t.fonts.numeral, fact.value, 50);
+    const lead = facts.reduce((best, fact) => width(fact) > width(best) ? fact : best);
+    const leadH = area.h * (portrait ? 0.37 : 0.33);
+    setFact(lead, { ...area, h: leadH }, 152, true);
+    const rest = facts.filter(fact => fact !== lead);
+    const y = top + leadH;
+    const h = area.h - leadH;
+    let x = MARGIN, w = CONTENT.w;
+    if (portrait) {
+      const photoW = Math.min(CONTENT.w * 0.46, h * 0.8);
+      figure(c, s, page, portrait, { x, y, w: photoW, h });
+      x += photoW + GUTTER;
+      w -= photoW + GUTTER;
+    }
+    const cols = portrait ? 1 : 2;
+    const rows = Math.ceil(rest.length / cols);
+    const cellW = (w - GUTTER * (cols - 1)) / cols;
+    const rowH = h / rows;
+    rest.forEach((fact, i) => setFact(fact, {
+      x: x + (i % cols) * (cellW + GUTTER), y: y + Math.floor(i / cols) * rowH, w: cellW, h: rowH,
+    }, 75, false));
+  }
+  folio(c, s, page, issue, undefined, portrait ? t.muted : ink);
 }
 
 /** «Одним словом»: every friend's word on a sticker label around the hero, on the issue's colour. */
