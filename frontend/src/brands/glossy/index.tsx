@@ -38,6 +38,7 @@ export const glossyBrand: BrandDefinition = {
     submitLabel: 'Отправить в редакцию',
     submitHint: 'После отправки анкету нельзя будет менять: редактор начнёт работу над текстами.',
     draftCardsTitle: 'Выносы на обложку',
+    referralTitle: 'Сделать такой же журнал своему человеку',
     contributionThanks: 'Ваша история уже у редактора. Обещаем никому не говорить до выхода номера.',
   },
 };

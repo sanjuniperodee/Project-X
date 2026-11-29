@@ -3,6 +3,7 @@ import {
   eventDateOf,
   isEditable,
   PAYMENT_DRIVEN_STATUSES,
+  PROJECT_STATUSES_PAID,
   PROJECT_STATUS_LABELS,
   type Answers,
   type Product,
@@ -40,6 +41,10 @@ export interface Project {
   reopened: boolean;
   /** Gift date from the questionnaire (ISO date): the production deadline. */
   deadline: string | null;
+  /** This project's code: its online issue offers it to the guests. */
+  referralCode: string;
+  /** The project whose referral code this order used. */
+  referredBy: string | null;
   createdAt: Date;
   updatedAt: Date;
   submittedAt: Date | null;
@@ -58,7 +63,8 @@ export type ProjectRuleCode =
   | 'not_accepting_contributions'
   | 'no_layout_to_decide'
   | 'stale_layout'
-  | 'reopen_used';
+  | 'reopen_used'
+  | 'invalid_referral';
 
 /** A business rule was violated by an otherwise well-formed request. */
 export class ProjectRuleViolation extends Error {
@@ -162,6 +168,24 @@ export function applyPayment(project: Project, kind: PaymentKind, amount: number
 export function attachDraft(project: Project, draft: Draft): void {
   project.draft = draft;
   project.updatedAt = new Date();
+}
+
+/**
+ * Whether a referral code may be used for a new order: the code belongs to an issue of the same product that was
+ * paid for (a real printed magazine — its guests saw it), and the new order is not the referrer's own (the same
+ * customer phone). Throws with the message for the customer; `phoneDigits` normalises a phone for comparison.
+ */
+export function assertReferralAllowed(
+  referrer: Pick<Project, 'productId' | 'status' | 'customer'> | null,
+  order: { productId: ProductId; customer: Pick<Customer, 'phone'> },
+  phoneDigits: (phone: string) => string,
+): asserts referrer is NonNullable<typeof referrer> {
+  if (!referrer || referrer.productId !== order.productId || !PROJECT_STATUSES_PAID.includes(referrer.status)) {
+    throw new ProjectRuleViolation('invalid_referral', 'Такого промокода нет — проверьте буквы и цифры');
+  }
+  if (phoneDigits(referrer.customer.phone) === phoneDigits(order.customer.phone)) {
+    throw new ProjectRuleViolation('invalid_referral', 'Это промокод вашего же журнала — он для ваших гостей');
+  }
 }
 
 /**

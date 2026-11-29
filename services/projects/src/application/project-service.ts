@@ -5,6 +5,8 @@ import {
   type AdminStats,
   type CustomerPage,
   calculateQuote,
+  heroName,
+  normalizeReferralCode,
   PROJECT_STATUSES_PAID,
   contributorSteps,
   projectContributionDeadline,
@@ -26,10 +28,12 @@ import {
   type ProductId,
   type ProjectStatus,
   type ProjectView,
+  type ReferralOffer,
+  type ReferredBy,
   type StepAnswers,
 } from '@px/contracts';
 import { AppError, createEnvelope } from '@px/service-kit';
-import { generateKey } from '../domain/keys';
+import { generateKey, generateReferralCode } from '../domain/keys';
 import {
   acceptLayout,
   approveLayout,
@@ -42,6 +46,7 @@ import {
   amountDue,
   applyPayment,
   assertAcceptsContributions,
+  assertReferralAllowed,
   attachDraft,
   manualTransition,
   deadlineFrom,
@@ -49,6 +54,7 @@ import {
   transition,
   canReopen,
   reopen,
+  ProjectRuleViolation,
   type Project,
   type StatusChange,
 } from '../domain/project';
@@ -79,9 +85,10 @@ export class ProjectService {
 
   async create(request: CreateProjectRequest): Promise<CreateProjectResponse> {
     const product = await this.deps.catalog.product(request.productId);
+    const referrer = request.referralCode?.trim() ? await this.referrer(product, request.referralCode, request) : null;
     let quote;
     try {
-      quote = calculateQuote(product, request.selection);
+      quote = calculateQuote(product, request.selection, { referral: Boolean(referrer) });
     } catch (error) {
       if (error instanceof QuoteError) throw AppError.validation({ selection: error.message });
       throw error;
@@ -104,16 +111,39 @@ export class ProjectService {
       revisionsUsed: 0,
       reopened: false,
       deadline: null,
+      referralCode: generateReferralCode(),
+      referredBy: referrer?.id ?? null,
       createdAt: now,
       updatedAt: now,
       submittedAt: null,
     };
 
-    await this.deps.repository.transaction(async (tx) => {
-      await tx.insert(project);
-      await this.recordChange(tx, project, { from: null, to: 'draft', note: 'Заказ создан' });
-    });
+    const note = referrer ? `Заказ создан по рекомендации: ${referrer.subject}` : 'Заказ создан';
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.deps.repository.transaction(async (tx) => {
+          await tx.insert(project);
+          await this.recordChange(tx, project, { from: null, to: 'draft', note });
+        });
+        break;
+      } catch (error) {
+        // Two projects drew the same referral code (one in ~10⁹): draw again.
+        if (attempt >= 3 || !isReferralCodeClash(error)) throw error;
+        project.referralCode = generateReferralCode();
+      }
+    }
     return { id: project.id, editKey: project.editKey, inviteKey: project.inviteKey };
+  }
+
+  /** «Есть промокод?»: what the code gives, before the order is placed. */
+  async referralOffer(raw: string): Promise<ReferralOffer> {
+    const code = normalizeReferralCode(raw);
+    const project = code ? await this.deps.repository.findByReferralCode(code) : null;
+    if (!project || !(PROJECT_STATUSES_PAID as readonly string[]).includes(project.status)) throw AppError.notFound('Промокод');
+    const product = await this.deps.catalog.product(project.productId);
+    const offer = this.offerOf(product, project);
+    if (!offer) throw AppError.notFound('Промокод');
+    return offer;
   }
 
   async view(editKey: string): Promise<ProjectView> {
@@ -276,6 +306,8 @@ export class ProjectService {
       ready,
       pages: ready ? approved!.pages : [],
       acceptingContributions: product.collaboration.enabled && (project.status === 'draft' || project.status === 'deposit_paid'),
+      // The offer goes with the finished issue only: that is what the guests have just leafed through.
+      referral: ready ? this.offerOf(product, project) : null,
     };
   }
 
@@ -339,12 +371,22 @@ export class ProjectService {
   async adminView(id: string): Promise<AdminProjectView> {
     const project = await this.deps.repository.findById(id);
     if (!project) throw AppError.notFound('Проект');
-    const [view, layouts, notes] = await Promise.all([
+    const [view, layouts, notes, referrer] = await Promise.all([
       this.toView(project),
       this.deps.repository.layouts(project.id),
       this.deps.queries.notes(project.id),
+      project.referredBy ? this.deps.repository.findById(project.referredBy) : null,
     ]);
-    return { ...view, editKey: project.editKey, layouts: layouts.map(toLayoutView), deadline: project.deadline, notes };
+    const referredBy: ReferredBy | null = referrer ? { id: referrer.id, subject: referrer.subject } : null;
+    return {
+      ...view,
+      editKey: project.editKey,
+      layouts: layouts.map(toLayoutView),
+      deadline: project.deadline,
+      notes,
+      referralCode: project.referralCode,
+      referredBy,
+    };
   }
 
   async addNote(id: string, note: { text: string; author: string | null }): Promise<AdminProjectView> {
@@ -440,6 +482,30 @@ export class ProjectService {
   }
 
   // ---------- Helpers ----------
+
+  /** The project behind a referral code given with a new order, or a validation error on the code field. */
+  private async referrer(product: Product, raw: string, order: CreateProjectRequest): Promise<Project> {
+    const fail = (message: string) => AppError.validation({ referralCode: message }, 'Проверьте промокод');
+    if (!product.referral?.enabled) throw fail('Промокоды сейчас не действуют — уберите код, чтобы оформить заказ');
+    const code = normalizeReferralCode(raw);
+    const referrer = code ? await this.deps.repository.findByReferralCode(code) : null;
+    try {
+      assertReferralAllowed(referrer, order, (phone) => phoneDigitsOf(phone) ?? phone.replace(/\D/g, ''));
+    } catch (error) {
+      if (error instanceof ProjectRuleViolation) throw fail(error.message);
+      throw error;
+    }
+    return referrer;
+  }
+
+  /** What an issue offers its guests: «Скидка 3 000 ₸ — подарок от Айгерим». */
+  private offerOf(product: Product, project: Project): ReferralOffer | null {
+    if (!product.referral?.enabled) return null;
+    const hero = project.answers.hero;
+    const nominative = (typeof hero?.heroName === 'string' && hero.heroName.trim()) || project.subject;
+    const kind = typeof hero?.heroKind === 'string' ? hero.heroKind : undefined;
+    return { code: project.referralCode, discount: product.referral.discount, from: heroName(nominative, kind, project.draft?.art?.hero).gen };
+  }
 
   private async materials(project: Project) {
     const contributions = await this.deps.repository.contributions(project.id);
@@ -561,6 +627,15 @@ function toLayoutView(layout: Layout): LayoutView {
     createdAt: layout.createdAt.toISOString(),
     decidedAt: layout.decidedAt?.toISOString() ?? null,
   };
+}
+
+/** A unique violation on the referral code column (drizzle wraps the driver's error in `cause`). */
+function isReferralCodeClash(error: unknown): boolean {
+  for (let e: unknown = error; e && typeof e === 'object'; e = (e as { cause?: unknown }).cause) {
+    const { code, constraint_name: constraint } = e as { code?: string; constraint_name?: string };
+    if (code === '23505') return String(constraint ?? '').includes('referral_code');
+  }
+  return false;
 }
 
 /** Kazakhstan numbers as digits with the country code: "8 701 123 45 67", "+7 (701) 123-45-67" → "77011234567". */

@@ -21,6 +21,7 @@ import {
   Product,
   ProductSummary,
   ProjectView,
+  ReferralOffer,
   z,
   type AddNoteRequest,
   type AdminProjectQuery,
@@ -53,6 +54,7 @@ export const api = {
   project: (editKey: string) => call(`/projects/${encodeURIComponent(editKey)}`, ProjectView),
   invite: (inviteKey: string) => call(`/invites/${encodeURIComponent(inviteKey)}`, InviteView),
   issue: (inviteKey: string) => call(`/invites/${encodeURIComponent(inviteKey)}/issue`, IssueView),
+  referralOffer: (code: string) => call(`/projects/referrals/${encodeURIComponent(code)}`, ReferralOffer),
   payment: (paymentId: string) => call(`/payments/${encodeURIComponent(paymentId)}`, PaymentView),
 
   admin: {

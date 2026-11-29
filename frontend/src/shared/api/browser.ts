@@ -6,6 +6,7 @@ import {
   CreateProjectResponse,
   PaymentView,
   ProjectView,
+  ReferralOffer,
   UploadResponse,
   VoiceSessionView,
   z,
@@ -31,6 +32,9 @@ export const browserApi = {
     call('/projects', CreateProjectResponse, { method: 'POST', body }),
 
   project: (editKey: string) => call(`/projects/${key(editKey)}`, ProjectView),
+
+  /** «Есть промокод?»: what a referral code gives; 404 for an unknown one. */
+  referralOffer: (code: string) => call(`/projects/referrals/${key(code)}`, ReferralOffer),
 
   /** Starts a voice conversation: which provider to use and its credential. */
   voiceSession: (editKey: string, mode: VoiceMode) => call('/voice/sessions', VoiceSessionView, { method: 'POST', body: { editKey, mode } }),

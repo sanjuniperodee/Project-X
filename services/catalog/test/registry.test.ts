@@ -19,6 +19,14 @@ describe('ProductRegistry', () => {
     }
   });
 
+  it('gives Cover Me guests 3 000 ₸ off the balance by a referral code', () => {
+    const glossy = registry.get('glossy')!;
+    expect(glossy.referral).toEqual({ enabled: true, discount: 3_000 });
+    const quote = calculateQuote(glossy, { formatId: glossy.formats[0]!.id }, { referral: true });
+    expect(quote.deposit).toBe(glossy.deposit);
+    expect(quote.total).toBe(glossy.formats[0]!.price - 3_000);
+  });
+
   it('asks every product for the tone of its texts, once and without making it required', () => {
     for (const product of registry.list()) {
       const tones = ownerSteps(product).flatMap((s) => s.fields).filter((f) => (f.type === 'choice' || f.type === 'select') && f.role === 'textTone');

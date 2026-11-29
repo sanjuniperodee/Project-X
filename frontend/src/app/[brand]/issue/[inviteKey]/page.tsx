@@ -1,6 +1,8 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { findBrand } from '@/brands';
+import { IssueReferralOffer, referralGiftLine } from '@/features/referral/issue-offer';
+import { IssueStickyOffer } from '@/features/referral/issue-sticky-offer';
 import { LayoutPages } from '@/features/workspace/layout-pages';
 import { api } from '@/shared/api/server';
 import { ApiError } from '@/shared/api/core';
@@ -23,10 +25,13 @@ export default async function IssuePage({ params }: { params: Promise<{ brand: s
   });
   if (issue.productId !== brand.id) notFound();
   const links = await getBrandLinks(brand.id);
+  const { referral } = issue;
+  // The order form takes the code from the link (and the device keeps it, see IssueStickyOffer).
+  const createHref = links.href(referral ? `/create?ref=${encodeURIComponent(referral.code)}` : '/create');
 
   return (
     <Container wide className="py-10 lg:py-14">
-      <header className="mb-10 flex flex-wrap items-end justify-between gap-6">
+      <header id="issue-top" className="mb-10 flex flex-wrap items-end justify-between gap-6">
         <div>
           <p className="text-muted">{brand.name}</p>
           <h1 className="mt-2 font-display text-4xl leading-tight font-semibold sm:text-6xl">{issue.subject}</h1>
@@ -53,17 +58,36 @@ export default async function IssuePage({ params }: { params: Promise<{ brand: s
         </div>
       )}
 
-      <aside className="mt-14 flex flex-wrap items-center justify-between gap-6 rounded-card border-2 border-ink p-6 sm:p-8">
-        <div className="max-w-[52ch]">
-          <h2 className="font-display text-3xl leading-tight font-semibold">Такой же — про вашего человека</h2>
-          <p className="mt-2 leading-relaxed text-muted">
-            Отвечаете на вопросы, друзья добавляют истории, мы верстаем и печатаем. Обложку можно примерить прямо сейчас.
-          </p>
-        </div>
-        <ButtonLink href={links.href('/create')} size="lg">
-          {brand.cta}
-        </ButtonLink>
-      </aside>
+      {referral ? (
+        <>
+          <IssueReferralOffer
+            offer={referral}
+            title={brand.copy.referralTitle ?? 'Сделать такой же своему человеку'}
+            cta={`${brand.cta} со скидкой`}
+            href={createHref}
+          />
+          <IssueStickyOffer
+            productId={brand.id}
+            code={referral.code}
+            note={referralGiftLine(referral)}
+            label={brand.cta}
+            href={createHref}
+            topId="issue-top"
+          />
+        </>
+      ) : (
+        <aside className="mt-14 flex flex-wrap items-center justify-between gap-6 rounded-card border-2 border-ink p-6 sm:p-8">
+          <div className="max-w-[52ch]">
+            <h2 className="font-display text-3xl leading-tight font-semibold">Такой же — про вашего человека</h2>
+            <p className="mt-2 leading-relaxed text-muted">
+              Отвечаете на вопросы, друзья добавляют истории, мы верстаем и печатаем. Обложку можно примерить прямо сейчас.
+            </p>
+          </div>
+          <ButtonLink href={createHref} size="lg">
+            {brand.cta}
+          </ButtonLink>
+        </aside>
+      )}
     </Container>
   );
 }

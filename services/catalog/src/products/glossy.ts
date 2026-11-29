@@ -80,6 +80,8 @@ export const glossy: ProductInput = {
     inviteDescription:
       'Вас пригласили в секретную редакцию. Напишите историю или пожелание — они войдут в рубрику «Инсайды от друзей».',
   },
+  // Guests of a party leaf through the online issue (the QR on the back cover) and get this off a magazine of their own.
+  referral: { enabled: true, discount: 3_000 },
   steps: [
     {
       id: 'hero',

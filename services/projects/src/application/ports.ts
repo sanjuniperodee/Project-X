@@ -50,6 +50,8 @@ export interface ProjectRepository {
   findById(id: string): Promise<Project | null>;
   findByEditKey(editKey: string): Promise<Project | null>;
   findByInviteKey(inviteKey: string): Promise<Project | null>;
+  /** By a normalised referral code (see normalizeReferralCode). */
+  findByReferralCode(code: string): Promise<Project | null>;
   contributions(projectId: string): Promise<ContributionRecord[]>;
   countContributions(projectId: string): Promise<number>;
   history(projectId: string): Promise<StatusChangeRecord[]>;

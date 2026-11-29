@@ -1,16 +1,26 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { calculateQuote, CreateProjectRequest, formatTenge, type MediaRef, type Product, type StepAnswers } from '@px/contracts';
+import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import {
+  calculateQuote,
+  CreateProjectRequest,
+  formatTenge,
+  type MediaRef,
+  type Product,
+  type ReferralOffer,
+  type StepAnswers,
+} from '@px/contracts';
 import { browserApi } from '@/shared/api/browser';
 import { clearHandoff, peekHandoff, type Handoff } from '@/shared/lib/handoff';
+import { forgetReferral } from '@/shared/lib/referral';
 import { ApiError } from '@/shared/api/core';
 import { useBrand } from '@/shared/lib/brand-context';
 import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui/button';
 import { describedBy, FieldShell, Input } from '@/shared/ui/form';
 import { Notice } from '@/shared/ui/notice';
+import { PromoCode } from './promo-code';
 
 export interface CreateProjectCopy {
   subjectLabel: string;
@@ -20,7 +30,16 @@ export interface CreateProjectCopy {
 
 type Errors = Record<string, string>;
 
-export function CreateProjectForm({ product, copy }: { product: Product; copy: CreateProjectCopy }) {
+export function CreateProjectForm({
+  product,
+  copy,
+  referral = { offer: null, code: null },
+}: {
+  product: Product;
+  copy: CreateProjectCopy;
+  /** The `?ref=` of the link from an online issue. */
+  referral?: { offer: ReferralOffer | null; code: string | null };
+}) {
   const router = useRouter();
   const { href } = useBrand();
   const uid = useId();
@@ -35,6 +54,13 @@ export function CreateProjectForm({ product, copy }: { product: Product; copy: C
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [handoff, setHandoff] = useState<Handoff | null>(null);
+  const [offer, setOffer] = useState<ReferralOffer | null>(referral.offer);
+  // What the promo field starts from; replaced (and the field remounted) when the server refuses the code.
+  const [promo, setPromo] = useState<{ key: number; offer: ReferralOffer | null; code: string | null; error?: string }>({
+    key: 0,
+    ...referral,
+  });
+  const onOffer = useCallback((next: ReferralOffer | null) => setOffer(next), []);
 
   // Something prepared on the landing (the Cover Me try-on): the name goes here, the rest into the questionnaire.
   useEffect(() => {
@@ -45,14 +71,18 @@ export function CreateProjectForm({ product, copy }: { product: Product; copy: C
     });
   }, [product.id]);
 
-  const quote = useMemo(() => calculateQuote(product, { formatId, extras }), [product, formatId, extras]);
+  // The same function prices the order on the server: what is shown here is what the Kaspi bills will say.
+  const quote = useMemo(
+    () => calculateQuote(product, { formatId, extras }, { referral: Boolean(offer) }),
+    [product, formatId, extras, offer],
+  );
 
   const setExtra = (id: string, quantity: number) => setExtras((prev) => ({ ...prev, [id]: quantity }));
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setFormError(null);
-    const input = { productId: product.id, subject, selection: { formatId, extras }, customer };
+    const input = { productId: product.id, subject, selection: { formatId, extras }, customer, referralCode: offer?.code };
     const parsed = CreateProjectRequest.safeParse(input);
     if (!parsed.success) {
       const next: Errors = {};
@@ -65,12 +95,17 @@ export function CreateProjectForm({ product, copy }: { product: Product; copy: C
     setSubmitting(true);
     try {
       const created = await browserApi.createProject(parsed.data);
+      forgetReferral(product.id);
       if (handoff) await applyHandoff(created.editKey, handoff);
       // The voice studio opens first: it offers the conversation and a way to the forms.
       router.push(href(`/p/${created.editKey}/voice`));
     } catch (error) {
       setSubmitting(false);
       if (error instanceof ApiError && Object.keys(error.fields).length > 0) setErrors(error.fields);
+      if (error instanceof ApiError && error.fields.referralCode) {
+        setPromo((current) => ({ key: current.key + 1, offer: null, code: offer?.code ?? null, error: error.fields.referralCode }));
+        setOffer(null);
+      }
       setFormError(error instanceof ApiError ? error.message : 'Не получилось создать проект. Попробуйте ещё раз.');
     }
   }
@@ -240,6 +275,12 @@ export function CreateProjectForm({ product, copy }: { product: Product; copy: C
             </li>
           ))}
         </ul>
+        {quote.discount ? (
+          <div className="mt-3 flex justify-between gap-4 text-[15px] text-success">
+            <span>Скидка — подарок от {offer?.from}</span>
+            <span className="whitespace-nowrap">−{formatTenge(quote.discount)}</span>
+          </div>
+        ) : null}
         <div className="mt-5 flex justify-between border-t border-line pt-4 text-lg font-semibold">
           <span>Итого</span>
           <span>{formatTenge(quote.total)}</span>
@@ -254,6 +295,9 @@ export function CreateProjectForm({ product, copy }: { product: Product; copy: C
             <dd>{formatTenge(quote.balance)}</dd>
           </div>
         </dl>
+        {product.referral?.enabled && (
+          <PromoCode key={promo.key} productId={product.id} initial={promo} offer={offer} onOffer={onOffer} />
+        )}
         {formError && (
           <div className="mt-5">
             <Notice tone="danger">{formError}</Notice>

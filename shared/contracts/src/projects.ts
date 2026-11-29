@@ -4,6 +4,7 @@ import { Answers, StepAnswers } from './fields';
 import { DesignMode, DesignState, LayoutPage, LayoutView } from './layouts';
 import { ProductId } from './products';
 import { Quote, QuoteSelection } from './quote';
+import { ReferralOffer, ReferredBy } from './referral';
 
 /**
  * Project lifecycle (an order for one personalised printed product).
@@ -99,6 +100,8 @@ export const CreateProjectRequest = z.object({
   subject: z.string().trim().min(2, 'Напишите, о ком будет подарок').max(80),
   selection: QuoteSelection,
   customer: Customer,
+  /** Referral code from someone's online issue («Есть промокод?»): the discount comes off the balance. */
+  referralCode: z.string().trim().max(32).optional(),
 });
 export type CreateProjectRequest = z.infer<typeof CreateProjectRequest>;
 export type CreateProjectRequestInput = z.input<typeof CreateProjectRequest>;
@@ -214,6 +217,8 @@ export const IssueView = z.object({
   /** Pages of the approved layout (empty until ready). */
   pages: z.array(LayoutPage),
   acceptingContributions: z.boolean(),
+  /** The discount this issue gives its guests on an issue of their own; null until ready or when the product has none. */
+  referral: ReferralOffer.nullable().default(null),
 });
 export type IssueView = z.infer<typeof IssueView>;
 
@@ -231,6 +236,8 @@ export const ProjectListItem = z.object({
   designMode: DesignMode,
   /** Gift date from the questionnaire (see DateField.role), the production deadline. */
   deadline: z.iso.date().nullable(),
+  /** The issue whose referral code this order used. */
+  referredBy: ReferredBy.nullable().default(null),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
@@ -258,6 +265,10 @@ export const AdminProjectView = ProjectView.extend({
   deadline: z.iso.date().nullable(),
   /** Internal notes of the studio, newest first. */
   notes: z.array(ProjectNote),
+  /** This project's own code (its issue offers it to the guests). */
+  referralCode: z.string().nullable().default(null),
+  /** The issue whose referral code this order used. */
+  referredBy: ReferredBy.nullable().default(null),
 });
 export type AdminProjectView = z.infer<typeof AdminProjectView>;
 

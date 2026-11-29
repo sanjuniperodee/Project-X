@@ -21,6 +21,7 @@ const EditKeyParams = z.object({ editKey: z.string().min(10).max(64) });
 const StepParams = EditKeyParams.extend({ stepId: z.string().min(1).max(64) });
 const InviteParams = z.object({ inviteKey: z.string().min(10).max(64) });
 const IdParams = z.object({ id: z.uuid() });
+const ReferralParams = z.object({ code: z.string().min(1).max(32) });
 
 /** Customer-facing endpoints. Access is granted by the secret edit key in the URL. */
 export function registerOwnerRoutes(app: FastifyInstance, projects: ProjectService) {
@@ -34,6 +35,12 @@ export function registerOwnerRoutes(app: FastifyInstance, projects: ProjectServi
     const { phone } = parseInput(RequestOrderLinks, request.body);
     await projects.requestLinks(phone);
     return reply.status(202).send({ ok: true });
+  });
+
+  // «Есть промокод?»: what a referral code gives (404 for an unknown or unusable one).
+  app.get('/projects/referrals/:code', async (request) => {
+    const { code } = parseInput(ReferralParams, request.params);
+    return projects.referralOffer(code);
   });
 
   app.get('/projects/:editKey', async (request, reply) => {

@@ -11,6 +11,7 @@ import {
   type ProjectNote,
 } from '@px/contracts';
 import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { BackOfficeQueries } from '../application/ports';
 import type { Database } from './db/client';
 import { contributions, projectNotes, projects } from './db/schema';
@@ -18,6 +19,8 @@ import { contributions, projectNotes, projects } from './db/schema';
 /** Digits of a phone as stored in `customer.phone` ("+77011234567" → "77011234567"). */
 const phoneDigits = sql<string>`regexp_replace(${projects.customer}->>'phone', '\\D', '', 'g')`;
 const total = sql<number>`(${projects.quote}->>'total')::int`;
+/** The project whose referral code an order used. */
+const referrers = alias(projects, 'referrers');
 const inList = (statuses: readonly ProjectStatus[]) => inArray(projects.status, [...statuses]);
 
 /**
@@ -71,9 +74,14 @@ export class DrizzleBackOfficeQueries implements BackOfficeQueries {
 
     const [rows, [counted]] = await Promise.all([
       this.db
-        .select({ project: projects, contributionsCount: sql<number>`coalesce(${contributionCounts.value}, 0)::int` })
+        .select({
+          project: projects,
+          contributionsCount: sql<number>`coalesce(${contributionCounts.value}, 0)::int`,
+          referrer: { id: referrers.id, subject: referrers.subject },
+        })
         .from(projects)
         .leftJoin(contributionCounts, eq(contributionCounts.projectId, projects.id))
+        .leftJoin(referrers, eq(referrers.id, projects.referredBy))
         .where(where)
         .orderBy(...order)
         .limit(query.limit)
@@ -83,7 +91,7 @@ export class DrizzleBackOfficeQueries implements BackOfficeQueries {
 
     return {
       total: counted?.value ?? 0,
-      items: rows.map(({ project, contributionsCount }): ProjectListItem => ({
+      items: rows.map(({ project, contributionsCount, referrer }): ProjectListItem => ({
         id: project.id,
         productId: project.productId,
         subject: project.subject,
@@ -95,6 +103,7 @@ export class DrizzleBackOfficeQueries implements BackOfficeQueries {
         contributionsCount,
         designMode: project.designMode,
         deadline: project.deadline ?? null,
+        referredBy: referrer,
         createdAt: project.createdAt.toISOString(),
         updatedAt: project.updatedAt.toISOString(),
       })),

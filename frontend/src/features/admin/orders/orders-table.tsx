@@ -54,6 +54,7 @@ export function OrdersTable({
               <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
                 {showProject && <ProjectLabel id={o.productId} />}
                 {!compact && designedByHand(o) && <Tag tone="warning">вёрстка вручную</Tag>}
+                {o.referredBy && <Tag>по рекомендации {o.referredBy.subject}</Tag>}
                 {!compact && o.contributionsCount > 0 && <span>друзей {o.contributionsCount}</span>}
               </span>
             </Td>

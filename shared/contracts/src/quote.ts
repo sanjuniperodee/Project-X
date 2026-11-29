@@ -19,10 +19,15 @@ export const QuoteLine = z.object({
 });
 export type QuoteLine = z.infer<typeof QuoteLine>;
 
-/** Price snapshot. Stored with the project so later catalog price changes never affect a placed order. */
+/**
+ * Price snapshot. Stored with the project so later catalog price changes never affect a placed order.
+ * `total` is what the customer pays: the lines minus `discount` (a referral code, taken off the balance).
+ */
 export const Quote = z.object({
   formatId: z.string(),
   lines: z.array(QuoteLine).min(1),
+  /** Referral discount already subtracted from `total` and `balance`; absent on quotes without one. */
+  discount: Tenge.optional(),
   total: Tenge,
   deposit: Tenge,
   balance: Tenge,
@@ -33,10 +38,19 @@ export class QuoteError extends Error {
   override readonly name = 'QuoteError';
 }
 
-/** Pure pricing function shared by the catalog, projects service and frontend. */
+export interface QuoteOptions {
+  /** The order came with a valid referral code: the product's referral discount applies (when it is on). */
+  referral?: boolean;
+}
+
+/**
+ * Pure pricing function shared by the catalog, projects service and frontend: the one place where the price,
+ * the deposit, the balance and the referral discount are computed.
+ */
 export function calculateQuote(
-  product: Pick<Product, 'formats' | 'extras' | 'deposit'>,
+  product: Pick<Product, 'formats' | 'extras' | 'deposit' | 'referral'>,
   input: QuoteSelectionInput,
+  options: QuoteOptions = {},
 ): Quote {
   const selection = QuoteSelection.parse(input);
   const format = product.formats.find((f) => f.id === selection.formatId);
@@ -62,7 +76,10 @@ export function calculateQuote(
     });
   }
 
-  const total = lines.reduce((sum, line) => sum + line.total, 0);
-  const deposit = Math.min(product.deposit, total);
-  return { formatId: format.id, lines, total, deposit, balance: total - deposit };
+  const subtotal = lines.reduce((sum, line) => sum + line.total, 0);
+  const deposit = Math.min(product.deposit, subtotal);
+  // Off the balance only: the deposit stays whole, the balance never goes below zero.
+  const discount = options.referral && product.referral?.enabled ? Math.min(product.referral.discount, subtotal - deposit) : 0;
+  const total = subtotal - discount;
+  return { formatId: format.id, lines, ...(discount > 0 ? { discount } : {}), total, deposit, balance: total - deposit };
 }

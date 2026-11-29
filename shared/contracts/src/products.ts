@@ -41,6 +41,16 @@ export const Collaboration = z.object({
 });
 export type Collaboration = z.infer<typeof Collaboration>;
 
+/**
+ * «Сделать такой же своему человеку»: the online issue (the QR on the back cover) offers its guests a discount
+ * by the issue's referral code. The discount comes off the balance after the layout, never off the deposit.
+ */
+export const Referral = z.object({
+  enabled: z.boolean(),
+  discount: Tenge.positive(),
+});
+export type Referral = z.infer<typeof Referral>;
+
 export const Product = z
   .object({
     id: ProductId,
@@ -54,6 +64,8 @@ export const Product = z
     extras: z.array(ProductExtra).default([]),
     steps: z.array(WizardStep).min(1),
     collaboration: Collaboration,
+    /** Discount by a referral code from an issue; off when absent. */
+    referral: Referral.optional(),
     b2b: z
       .object({
         priceFrom: Tenge,

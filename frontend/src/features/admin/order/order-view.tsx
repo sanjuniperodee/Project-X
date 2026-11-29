@@ -88,6 +88,17 @@ export function OrderView({ project, product, payments }: { project: AdminProjec
                 ],
                 ['Email', project.customer.email ?? <span className="text-muted">—</span>],
                 ['Праздник', <Deadline key="deadline" date={project.deadline} />],
+                ...(project.referredBy
+                  ? [
+                      [
+                        'Пришёл',
+                        <Link key="referrer" href={`/admin/orders/${project.referredBy.id}`} className="underline underline-offset-2">
+                          по рекомендации {project.referredBy.subject}
+                        </Link>,
+                      ] as [string, React.ReactNode],
+                    ]
+                  : []),
+                ...(project.referralCode ? [['Промокод номера', project.referralCode] as [string, React.ReactNode]] : []),
               ]}
             />
           </Panel>
@@ -102,6 +113,12 @@ export function OrderView({ project, product, payments }: { project: AdminProjec
                   <span className="whitespace-nowrap">{formatTenge(line.total)}</span>
                 </li>
               ))}
+              {project.quote.discount ? (
+                <li className="flex justify-between gap-3 text-emerald-700">
+                  <span className="min-w-0">Скидка по рекомендации</span>
+                  <span className="whitespace-nowrap">−{formatTenge(project.quote.discount)}</span>
+                </li>
+              ) : null}
             </ul>
             <p className="mt-2 flex justify-between border-t border-line pt-2 font-medium">
               <span>Оплачено</span>

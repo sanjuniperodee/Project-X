@@ -36,6 +36,7 @@ export function OrdersBoard({ items, showProject }: { items: ProjectListItem[]; 
                       {showProject && <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: project(o.productId).color }} />}
                       <span className="block font-medium">{o.subject}</span>
                       <span className="mt-0.5 block truncate text-[13px] text-muted">{o.customerName}</span>
+                      {o.referredBy && <span className="mt-0.5 block truncate text-[12px] text-muted">по рекомендации {o.referredBy.subject}</span>}
                       <span className="mt-2.5 flex items-center justify-between gap-2 text-[12px]">
                         <Deadline date={o.deadline} />
                         <span className="text-muted">{formatTenge(o.total)}</span>

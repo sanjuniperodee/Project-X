@@ -1,6 +1,6 @@
 import type { Answers, Customer, DesignMode, Draft, EventEnvelope, LayoutPage, LayoutStatus, ProductId, ProjectStatus, Quote } from '@px/contracts';
 import { sql } from 'drizzle-orm';
-import { boolean, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -25,11 +25,19 @@ export const projects = pgTable(
     /** The customer took the questionnaire back after the submit (allowed once). */
     reopened: boolean('reopened').notNull().default(false),
     deadline: date('deadline', { mode: 'string' }),
+    /** Short code the online issue offers its guests («Есть промокод?»). */
+    referralCode: text('referral_code').notNull().unique(),
+    /** The project whose referral code this order used. */
+    referredBy: uuid('referred_by').references((): AnyPgColumn => projects.id, { onDelete: 'set null' }),
     ...timestamps,
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
   },
-  (t) => [index('projects_status_updated_idx').on(t.status, t.updatedAt), index('projects_deadline_idx').on(t.deadline)],
+  (t) => [
+    index('projects_status_updated_idx').on(t.status, t.updatedAt),
+    index('projects_deadline_idx').on(t.deadline),
+    index('projects_referred_by_idx').on(t.referredBy),
+  ],
 );
 
 export const contributions = pgTable(

@@ -41,5 +41,7 @@ export interface BrandDefinition {
     contributionThanks: string;
     /** Heading above the AI draft's cards (cover lines, relatives, game deck). */
     draftCardsTitle: string;
+    /** Heading of the offer at the end of an online issue, when the product gives a referral discount. */
+    referralTitle?: string;
   };
 }

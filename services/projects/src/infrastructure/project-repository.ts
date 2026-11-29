@@ -27,6 +27,8 @@ function toProject(row: ProjectRow): Project {
     revisionsUsed: row.revisionsUsed,
     reopened: row.reopened,
     deadline: row.deadline ?? null,
+    referralCode: row.referralCode,
+    referredBy: row.referredBy ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     submittedAt: row.submittedAt,
@@ -133,6 +135,10 @@ export class DrizzleProjectRepository implements ProjectRepository {
 
   async findByInviteKey(inviteKey: string) {
     return this.findOne(eq(projects.inviteKey, inviteKey));
+  }
+
+  async findByReferralCode(code: string) {
+    return this.findOne(eq(projects.referralCode, code));
   }
 
   async contributions(projectId: string): Promise<ContributionRecord[]> {

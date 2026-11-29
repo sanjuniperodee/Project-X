@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateQuote, canTransition, formatTenge, QuoteError, textToneOf, validateStep, type WizardStep } from '../src';
+import { calculateQuote, canTransition, formatTenge, normalizeReferralCode, QuoteError, textToneOf, validateStep, type WizardStep } from '../src';
 import { WizardStep as WizardStepSchema } from '../src';
 
 const product = {
@@ -20,6 +20,54 @@ describe('calculateQuote', () => {
   it('rejects unknown formats and quantities above the limit', () => {
     expect(() => calculateQuote(product, { formatId: 'nope' })).toThrow(QuoteError);
     expect(() => calculateQuote(product, { formatId: 'a4-24', extras: { copy: 6 } })).toThrow(QuoteError);
+  });
+
+  describe('referral discount', () => {
+    const withReferral = { ...product, referral: { enabled: true, discount: 3_000 } };
+
+    it('comes off the balance, never off the deposit', () => {
+      const quote = calculateQuote(withReferral, { formatId: 'a4-24', extras: { copy: 1 } }, { referral: true });
+      expect(quote.discount).toBe(3_000);
+      expect(quote.total).toBe(29_000);
+      expect(quote.deposit).toBe(10_000);
+      expect(quote.balance).toBe(19_000);
+      // The lines keep the full prices: the discount is its own figure.
+      expect(quote.lines.reduce((sum, line) => sum + line.total, 0)).toBe(32_000);
+    });
+
+    it('is absent without a code, when the product has it off or has none', () => {
+      for (const quote of [
+        calculateQuote(withReferral, { formatId: 'a4-24' }),
+        calculateQuote({ ...product, referral: { enabled: false, discount: 3_000 } }, { formatId: 'a4-24' }, { referral: true }),
+        calculateQuote(product, { formatId: 'a4-24' }, { referral: true }),
+      ]) {
+        expect(quote.discount).toBeUndefined();
+        expect(quote.total).toBe(25_000);
+        expect(quote.balance).toBe(15_000);
+      }
+    });
+
+    it('never takes the balance below zero', () => {
+      const big = { ...product, referral: { enabled: true, discount: 50_000 } };
+      const quote = calculateQuote(big, { formatId: 'a4-24' }, { referral: true });
+      expect(quote).toMatchObject({ discount: 15_000, total: 10_000, deposit: 10_000, balance: 0 });
+    });
+  });
+});
+
+describe('normalizeReferralCode', () => {
+  it('accepts what a guest types: lower case, spaces, dashes, Cyrillic look-alikes', () => {
+    expect(normalizeReferralCode('k7m-p3q ')).toBe('K7MP3Q');
+    expect(normalizeReferralCode(' ам2 ВХС')).toBe('AM2BXC');
+  });
+
+  it('rejects anything that cannot be a code', () => {
+    expect(normalizeReferralCode('')).toBeNull();
+    expect(normalizeReferralCode('K7MP3')).toBeNull();
+    expect(normalizeReferralCode('K7MP3QZ')).toBeNull();
+    // 0, O, 1, I, L are never in a code.
+    expect(normalizeReferralCode('K7MP3O')).toBeNull();
+    expect(normalizeReferralCode('K7MP31')).toBeNull();
   });
 });
 
