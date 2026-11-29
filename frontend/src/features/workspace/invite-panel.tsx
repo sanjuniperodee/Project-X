@@ -25,6 +25,7 @@ function relationOf(product: Product, contribution: Contribution): string | null
 export function InvitePanel({
   product,
   subject,
+  heroKind,
   url,
   contributions,
   deadline,
@@ -33,6 +34,8 @@ export function InvitePanel({
 }: {
   product: Product;
   subject: string;
+  /** «Кто герой номера», so the messages decline the name. */
+  heroKind?: string;
   url: string;
   contributions: Contribution[];
   /** Until when friends write; null without an event date or once it has passed. */
@@ -44,7 +47,7 @@ export function InvitePanel({
   const [copied, setCopied] = useState(false);
   const { inviteTitle, contributorNoun } = product.collaboration;
   const now = new Date();
-  const input = { productId: product.id, subject, link: url, count: contributions.length, deadline, now };
+  const input = { productId: product.id, subject, heroKind, link: url, count: contributions.length, deadline, now };
   const reminders = [
     ...(deadline && isDeadlineClose(deadline, now) ? [{ id: 'last', label: 'Последний день', text: lastDayMessage({ ...input, deadline }) }] : []),
     { id: 'wave', label: 'Вторая волна', text: secondWaveMessage(input) },

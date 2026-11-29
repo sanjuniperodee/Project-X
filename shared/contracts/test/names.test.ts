@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { about, heroName, isMany } from '../src/domain/names';
+import { about, heroName, isMany } from '../src/names';
 
 const cases = (n: ReturnType<typeof heroName>) => [n.gen, n.dat, n.acc, n.prep];
 

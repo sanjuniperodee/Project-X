@@ -1,4 +1,4 @@
-import { formatDeadline, formatDeadlineRelative, type ProductId } from '@px/contracts';
+import { formatDeadline, formatDeadlineRelative, heroName, type ProductId } from '@px/contracts';
 import { plural } from '@/shared/lib/plural';
 
 /**
@@ -43,24 +43,34 @@ export interface InviteMessageInput {
   count: number;
   deadline: Date | null;
   now?: Date;
+  /** Cover Me's «Кто герой номера» (she, he, pair, group): «про Ерлана», «про Айгерим». */
+  heroKind?: string;
 }
 
-export function inviteMessage({ productId, subject, link, deadline }: InviteMessageInput): string {
-  return COPY[productId].invite(subject, link, deadline ? formatDeadline(deadline) : null);
+/** The name as it reads after «про»: the magazine declines it, the other products put it in brackets as is. */
+function named({ productId, subject, heroKind }: InviteMessageInput): string {
+  return productId === 'glossy' ? heroName(subject, heroKind).acc : subject;
+}
+
+export function inviteMessage(input: InviteMessageInput): string {
+  const { productId, link, deadline } = input;
+  return COPY[productId].invite(named(input), link, deadline ? formatDeadline(deadline) : null);
 }
 
 /** «Вторая волна»: who already wrote, waiting for the rest. The date is absolute — the message stays in the chat. */
-export function secondWaveMessage({ productId, subject, link, count, deadline }: InviteMessageInput): string {
+export function secondWaveMessage(input: InviteMessageInput): string {
+  const { productId, link, count, deadline } = input;
   const { topic, unit } = COPY[productId];
   const progress = count > 0 ? `уже ${plural(count, unit)} — спасибо всем, кто написал. Ждём остальных` : `ждём ваши ${unit[1]}`;
-  return `${topic(subject)}: ${progress}, это займёт 5 минут.${deadline ? ` Принимаем ${formatDeadline(deadline)}.` : ''} ${link}`;
+  return `${topic(named(input))}: ${progress}, это займёт 5 минут.${deadline ? ` Принимаем ${formatDeadline(deadline)}.` : ''} ${link}`;
 }
 
 /** «Последний день»: sent within the last day, so «сегодня/завтра до 18:00» reads right. */
-export function lastDayMessage({ productId, subject, link, count, deadline, now = new Date() }: InviteMessageInput & { deadline: Date }): string {
+export function lastDayMessage(input: InviteMessageInput & { deadline: Date }): string {
+  const { productId, link, count, deadline, now = new Date() } = input;
   const { topic, unit } = COPY[productId];
   const progress = count > 0 ? `Уже ${plural(count, unit)} — ждём и вас.` : 'Пока никто не написал — будьте первыми.';
-  return `${topic(subject)}: последний срок, ${unit[1]} принимаем ${formatDeadlineRelative(deadline, now)}. ${progress} ${link}`;
+  return `${topic(named(input))}: последний срок, ${unit[1]} принимаем ${formatDeadlineRelative(deadline, now)}. ${progress} ${link}`;
 }
 
 /** wa.me share link: WhatsApp opens with the text and lets the owner pick the chat. */

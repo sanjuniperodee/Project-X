@@ -2,7 +2,7 @@ import type { Draft, LayoutSource } from '@px/contracts';
 import { describe, expect, it } from 'vitest';
 import { hexToRgb, rgbToHsl, vividColor } from '../src/domain/color';
 import { mm } from '../src/domain/document';
-import { heroName } from '../src/domain/names';
+import { heroName } from '@px/contracts';
 import { FontLibrary } from '../src/infrastructure/fonts';
 import { glossyTemplate } from '../src/templates/glossy';
 import { GLOSSY_STYLES, themeFor } from '../src/templates/glossy-themes';

@@ -1,6 +1,6 @@
 import type { DraftArt, MagazineRubric } from '@px/contracts';
 import { A4, BLEED, mm, type Box, type Page, type TextStyle } from '../domain/document';
-import type { HeroName } from '../domain/names';
+import type { HeroName } from '@px/contracts';
 import type { GlossyTheme } from './glossy-themes';
 import { typeset } from '../domain/text';
 import type { Composer } from './template';

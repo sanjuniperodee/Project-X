@@ -1,7 +1,7 @@
 import { describeAnswers } from '@px/contracts';
 import { A4, BLEED, mm, type Box, type Page, type PhotoRef, type TextStyle } from '../domain/document';
 import { luminance } from '../domain/color';
-import { about, heroName, isMany, type HeroName } from '../domain/names';
+import { about, heroName, isMany, type HeroName } from '@px/contracts';
 import { asPhotos, asText, Materials } from '../domain/materials';
 import type { Flowable, FontMetrics, Story } from '../domain/text';
 import { backCover, coverPage, type CoverLine } from './glossy-covers';

@@ -1,4 +1,5 @@
 import type { BrandDefinition } from '../types';
+import { heroName } from '@px/contracts';
 import { cn } from '@/shared/lib/cn';
 import { GlossyLanding } from './landing';
 import { GlossyVoiceStudio } from './voice-studio';
@@ -33,7 +34,7 @@ export const glossyBrand: BrandDefinition = {
     subjectHint: 'Имя, пара или компания. Поменять можно позже.',
     createTitle: 'Новый номер',
     createLead: 'Выберите формат и оставьте контакты. Дальше откроется анкета — её можно заполнять частями.',
-    workspaceTitle: (subject) => `Номер про ${subject}`,
+    workspaceTitle: (subject) => `Номер про ${heroName(subject).acc}`,
     submitLabel: 'Отправить в редакцию',
     submitHint: 'После отправки анкету нельзя будет менять: редактор начнёт работу над текстами.',
     draftCardsTitle: 'Выносы на обложку',

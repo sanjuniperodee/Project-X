@@ -1,4 +1,4 @@
-import type { DraftHero, HeroKind } from '@px/contracts';
+import type { DraftHero, HeroKind } from './drafts';
 
 /**
  * The hero's name in the cases the layout's phrases need: «Насколько хорошо вы знаете Ерлана?»,

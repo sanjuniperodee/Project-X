@@ -724,6 +724,7 @@ export function Workspace({
             <InvitePanel
               product={product}
               subject={project.subject}
+              heroKind={typeof project.answers.hero?.heroKind === 'string' ? project.answers.hero.heroKind : undefined}
               url={inviteUrl}
               contributions={project.contributions}
               deadline={contributionDeadline}

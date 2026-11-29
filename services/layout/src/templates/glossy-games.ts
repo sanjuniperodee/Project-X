@@ -1,5 +1,5 @@
 import { A4, mm } from '../domain/document';
-import { isMany } from '../domain/names';
+import { isMany } from '@px/contracts';
 import { label, lockup, rng, sprinkle, tape, tilt } from './glossy-decor';
 import { BOTTOM, CONTENT, folio, GUTTER, MARGIN, plural, TOP, type Issue, type Styles } from './glossy-kit';
 import type { Composer } from './template';
