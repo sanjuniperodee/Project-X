@@ -1,3 +1,4 @@
+import { luminance } from '../domain/color';
 import { A4, BLEED, mm, type Box, type PhotoRef } from '../domain/document';
 import type { Flowable } from '../domain/text';
 import { label, lockup, motif, print, rng, scriptWord, sprinkle, tape, tilt } from './glossy-decor';
@@ -161,19 +162,40 @@ export function placesPages(c: Composer, s: Styles, issue: Issue, r: Rubric, pla
       const y = top + i * (blockH + GUTTER);
       const [main, second] = place.photos;
       const lone = group.length === 1 && Boolean(main);
-      const textH = lone ? mm(64) : mm(34);
+      const tiltBy = index % 2 === 0 ? -1.6 : 1.4;
+      if (main && !lone && !second) {
+        // Two places on a page, single photo: print beside its story so the row uses the full width.
+        const w = Math.min(CONTENT.w * 0.48, (blockH - mm(10)) / 0.87);
+        const ratio = Math.min(0.85, Math.max(0.62, ((blockH - mm(10)) / w - 0.195) / 0.89));
+        const h = w * (0.055 + 0.89 * ratio + 0.14);
+        const flip = index % 2 === 1;
+        const cx = flip ? A4.w - MARGIN - w / 2 - mm(2) : MARGIN + w / 2 + mm(2);
+        const cy = y + blockH / 2;
+        print(c, s, page, main, { cx, cy, w, angle: tiltBy, ratio, tape: true, focusY: 0.5 });
+        const tx = flip ? MARGIN : MARGIN + w + mm(12);
+        const tw = CONTENT.w - w - mm(12);
+        const ly = cy - h / 2 + mm(10);
+        label(c, s, page, place.name, tx + Math.min(tw / 2, mm(44)), ly, { size: 15, fill: t.accent, color: t.onAccent, angle: -tiltBy * 1.2, maxWidth: tw });
+        if (place.story) {
+          const storyY = ly + mm(13);
+          c.fit(page, place.story, { ...s.lede, size: s.lede.size * 1.05 }, { x: tx, y: storyY, w: tw, h: y + blockH - storyY - mm(2) }, { minSize: 8.5, maxLines: 6, verticalAlign: 'top' });
+        }
+        return;
+      }
+      const textH = lone ? mm(64) : mm(30);
       let photoBottom = y;
       if (main) {
         // The main photo as a wide print, a second one pasted over its corner.
-        const w = Math.min(CONTENT.w - (second ? mm(26) : mm(6)), (blockH - textH - mm(6)) / 0.87);
-        const ratio = Math.min(lone ? 1.05 : 0.78, Math.max(0.5, (blockH - textH - mm(6)) / w - 0.195) / 0.89);
+        const maxW = CONTENT.w - (second ? mm(44) : mm(6));
+        const w = Math.min(maxW, (blockH - textH - mm(4)) / 0.72);
+        const ratio = Math.min(lone ? 1.05 : 0.74, Math.max(0.52, (blockH - textH - mm(4)) / w - 0.195) / 0.89);
         const h = w * (0.055 + 0.89 * ratio + 0.14);
         const cx = MARGIN + w / 2 + mm(2);
-        const tiltBy = index % 2 === 0 ? -1.6 : 1.4;
         print(c, s, page, main, { cx, cy: y + h / 2 + mm(2), w, angle: tiltBy, ratio, tape: true, focusY: 0.5 });
         if (second) {
-          const sw = Math.min(mm(62), CONTENT.w * 0.36);
-          print(c, s, page, second, { cx: A4.w - MARGIN - sw / 2, cy: y + h - sw * 0.42, w: sw, angle: -tiltBy * 3, ratio: 1, tape: true });
+          const sw = Math.min(mm(58), CONTENT.w * 0.34, (blockH - textH) * 0.9);
+          const scx = Math.min(A4.w - MARGIN - sw / 2, MARGIN + w + sw * 0.32);
+          print(c, s, page, second, { cx: scx, cy: y + h - sw * 0.45, w: sw, angle: -tiltBy * 2.5, ratio: 1, tape: true });
         }
         photoBottom = y + h + mm(2);
         label(c, s, page, place.name, MARGIN + mm(8) + Math.min(mm(70), w * 0.32), photoBottom - mm(5), { size: lone ? 19 : 16, fill: t.accent, color: t.onAccent, angle: -tiltBy * 1.5, maxWidth: CONTENT.w * 0.7 });
@@ -270,7 +292,8 @@ export function posterPage(c: Composer, s: Styles, issue: Issue, poster: Poster,
   words.forEach((word, i) => {
     c.fit(page, word, { font: i % 2 === 0 ? t.fonts.display : t.fonts.displayItalic, size: 110, leading: 1, color: i % 2 === 0 ? ink : second, align: i % 2 === 0 ? 'left' : 'right', uppercase: t.headlineUppercase }, { x: MARGIN, y: top + i * rowH, w: CONTENT.w, h: rowH * 0.9 }, { minSize: 28, maxLines: 1, verticalAlign: 'middle' });
   });
-  folio(c, s, page, undefined, undefined, dark ? t.darkRule : ink);
+  const darkFolio = luminance(t.dark) > 0.5 ? t.muted : t.darkRule;
+  folio(c, s, page, undefined, undefined, dark ? darkFolio : ink);
 }
 
 /**
@@ -280,6 +303,7 @@ export function posterPage(c: Composer, s: Styles, issue: Issue, poster: Poster,
  */
 export function quotePage(c: Composer, s: Styles, quote: { text: string; author: string }, dark: boolean) {
   const t = s.t;
+  const darkFolio = luminance(t.dark) > 0.5 ? t.muted : t.darkRule;
   const turn = c.pages.filter((p) => p.kind === 'quote').length % 4;
   if (turn === 1) return noteQuotePage(c, s, quote);
   if (turn === 3) {
@@ -290,7 +314,7 @@ export function quotePage(c: Composer, s: Styles, quote: { text: string; author:
   }
   if (t.quotes === 'editorial') {
     return centredQuotePage(c, s, quote, dark
-      ? { bg: t.dark, ink: t.onDark, rule: t.onDark, by: t.darkAccent, sticker: t.accent, folio: t.darkRule }
+      ? { bg: t.dark, ink: t.onDark, rule: t.onDark, by: t.darkAccent, sticker: t.accent, folio: darkFolio }
       : { bg: t.paper, ink: t.ink, rule: t.accent, by: t.muted, sticker: t.accent });
   }
   const bg = dark ? t.dark : t.accent;
@@ -305,7 +329,7 @@ export function quotePage(c: Composer, s: Styles, quote: { text: string; author:
     { x: A4.w - MARGIN - mm(48), y: A4.h - BOTTOM - mm(14) },
     { x: A4.w - MARGIN - mm(14), y: mm(52) },
   ], mm(24), [mark, text]);
-  folio(c, s, page, undefined, undefined, dark ? t.darkRule : t.onAccent);
+  folio(c, s, page, undefined, undefined, dark ? darkFolio : t.onAccent);
 }
 
 /**
@@ -367,8 +391,9 @@ function noteQuotePage(c: Composer, s: Styles, quote: { text: string; author: st
     layer.elements.push({ type: 'rect', box: { x, y, w, h }, fill: t.decor.print, stroke: { color: '#d8d2ca', width: 0.3 } });
     // A margin line, like a page from a notebook.
     c.line(layer, { x: x + mm(16), y: y + mm(8) }, { x: x + mm(16), y: y + h - mm(8) }, t.accent, 0.4);
-    const used = c.fit(layer, quote.text.replace(/^[«"]|[»"]$/g, ''), { font: t.fonts.hand, size: 36, leading: 1.12, color: ink }, { x: x + mm(22), y: y + mm(20), w: w - mm(34), h: h - mm(52) }, { minSize: 16, maxLines: 9 });
-    c.fit(layer, `— ${quote.author}`, { font: t.fonts.hand, size: 20, leading: 1, color: t.accent === t.decor.print ? ink : t.accent, align: 'right' }, { x: x + mm(22), y: y + mm(26) + used, w: w - mm(34), h: mm(10) }, { minSize: 11, maxLines: 1 });
+    const quoteBox = { x: x + mm(22), y: y + mm(18), w: w - mm(34), h: h - mm(48) };
+    c.fit(layer, quote.text.replace(/^[«"]|[»"]$/g, ''), { font: t.fonts.hand, size: 64, leading: 1.12, color: ink }, quoteBox, { minSize: 16, maxLines: 9, verticalAlign: 'middle' });
+    c.fit(layer, `— ${quote.author}`, { font: t.fonts.hand, size: 22, leading: 1, color: t.accent === t.decor.print ? ink : t.accent, align: 'right' }, { x: x + mm(22), y: y + h - mm(22), w: w - mm(34), h: mm(10) }, { minSize: 11, maxLines: 1 });
     tape(layer, s, cx - mm(30), y + mm(1), mm(34), -8);
     tape(layer, s, cx + mm(36), y + mm(0.5), mm(30), 6);
   });
