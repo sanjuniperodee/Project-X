@@ -402,7 +402,8 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
 
   // Material of every rubric, so the order, the posters and the editor's letter know what the issue holds.
   const interview = interviewSection(input);
-  const pull = interview ? pullQuote(c, interview) : undefined;
+  const interviewQuotes = interview ? pullQuotes(c, interview) : [];
+  const pull = interviewQuotes[0];
   const tastes = favorites(c);
   const events = timeline(c);
   const facts = m
@@ -506,11 +507,7 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
   rhythm.next({ kind: 'contents', surfaces: ['paper'], density: 'dense', device: 'index', pin: true });
   const contentsPage = c.addPage('contents', A4, t.paper);
   const contentsPhoto = nextPhoto();
-  if (contentsPhoto) {
-    c.image(contentsPage, contentsPhoto, { x: A4.w * 0.56, y: -BLEED, w: A4.w * 0.44 + BLEED, h: A4.h + 2 * BLEED });
-    shade(c, s, contentsPage, A4.h - mm(40), A4.h + BLEED, 0.45, 'up');
-    photoCaption(c, s, contentsPage, `${hero}. Фото из личного архива`, { x: A4.w * 0.56 + mm(6), y: A4.h - mm(16), w: A4.w * 0.44 - mm(12), h: mm(4) }, { surface: 'photo', credit: true, maxLines: 1 });
-  }
+  if (contentsPhoto) c.take([contentsPhoto]);
   const letterSlot = rhythm.next({ kind: 'letter', surfaces: ['paper'], density: 'airy', device: 'letter', pin: true });
   letterPage(c, s, issue, title, coverPhoto, order, letterSlot.surface);
 
@@ -533,14 +530,16 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
   const render: Record<RubricId, (index: number) => void> = {
     dossier: (index) => {
       const r = rubric(issue, 'dossier', { title: issue.hero, deck: '' });
-      mark('Досье', r.deck);
+      mark(r.title !== issue.hero ? r.title : `Досье: ${issue.hero}`, r.deck || 'Факты и анкета героя');
       const slot = rhythm.next({ kind: 'dossier', surfaces: ['tint', 'paper'], density: 'dense', device: 'split', nextPreferred: nextPreferredAfter(index) });
       dossierPage(c, s, issue, r, nextPortrait(), slot.surface);
     },
     interview: (index) => {
       const r = rubric(issue, 'interview', { title: interview!.heading, deck: m.text('interview', 'threeWords') });
-      mark('Большое интервью', r.deck || 'История героя номера');
-      interviewPages(c, s, issue, interview!, r, pull, nextPhoto(), nextPhoto, plan.room > 0, rhythm, nextPreferredAfter(index));
+      mark(r.title, r.deck || 'История героя номера');
+      // Only take an inset photo when enough owner photos remain for later rubrics and the photo story.
+      const interviewInset = () => (owner.filter((p) => !c.isUsed(p)).length > 4 ? nextPhoto() : undefined);
+      interviewPages(c, s, issue, interview!, r, interviewQuotes, nextPhoto(), interviewInset, plan.room > 0, rhythm, nextPreferredAfter(index));
     },
     blitz: (index) => {
       const r = rubric(issue, 'blitz', { title: `Блиц: ${issue.hero}`, deck: '' });
@@ -735,7 +734,7 @@ function buildMagazine(input: TemplateInput, metrics: FontMetrics, arr: Arrangem
     device: 'back-cover',
   });
   backCover(c, s, issue, m.text('favorites', 'phrase'), input.draft.cards.at(-1)?.title, input.source.issueUrl, backSlot.surface);
-  fillContents(c, s, contentsPage, issue, contents);
+  fillContents(c, s, contentsPage, issue, contents, contentsPhoto, 'paper');
   return {
     composer: c,
     title,
@@ -859,84 +858,428 @@ function blitzItems(c: Composer): Array<{ field: string; question: string; answe
 
 // ---------- Rubrics ----------
 
+/**
+ * Shared masthead / «Над номером работали» colophon anchored at the foot of the editor's letter.
+ */
+function drawMasthead(c: Composer, s: Styles, page: Page, issue: Issue, order: RubricId[], surface: Surface, impY: number) {
+  const t = s.t;
+  const p = palette(t, surface);
+  const credits = c.input.source.contributions.map((x) => x.authorName);
+  const city = c.materials.text('hero', 'city');
+  rule(c, s, page, MARGIN, impY, CONTENT.w, { variant: 'strong', surface });
+  rule(c, s, page, MARGIN, impY + mm(1.6), CONTENT.w, { variant: 'hairline', surface, thickness: 0.45 });
+
+  const bodyY = impY + mm(5.5);
+  const bodyH = A4.h - BOTTOM - bodyY - mm(2);
+  const w1 = CONTENT.w * 0.23;
+  const w2 = CONTENT.w * 0.44;
+  const w3 = CONTENT.w - w1 - w2 - GUTTER * 2;
+  const x1 = MARGIN;
+  const x2 = x1 + w1 + GUTTER;
+  const x3 = x2 + w2 + GUTTER;
+
+  // Column 1: issue masthead & number.
+  const brandUsed = c.fit(
+    page,
+    t.masthead,
+    { font: t.fonts.masthead, size: 13.5, leading: 1, color: p.ink, tracking: Math.min(t.mastheadTracking, 2) },
+    { x: x1, y: bodyY, w: w1, h: mm(7) },
+    { minSize: 9, maxLines: 1 },
+  );
+  c.fit(
+    page,
+    `Выпуск № 01\n${issue.month}`,
+    { font: t.fonts.sans, size: 7.8, leading: 1.4, color: p.muted },
+    { x: x1, y: bodyY + brandUsed + mm(2.5), w: w1, h: Math.max(mm(10), bodyH - brandUsed - mm(2.5)) },
+    { minSize: 6.5, maxLines: 3 },
+  );
+
+  // Column 2: «Над номером работали».
+  c.fit(page, 'Над номером работали', { ...s.label, color: t.id === 'noir' ? p.accent : p.muted }, { x: x2, y: bodyY, w: w2, h: mm(4) }, { minSize: 5.5, maxLines: 1 });
+  const crewLines = [
+    `Герой номера — ${issue.hero}`,
+    credits.length > 0 ? `Истории и фото — ${credits.slice(0, 10).join(', ')}` : 'Идея и тексты — редакция Cover Me',
+    'Редакция и вёрстка — Cover Me',
+  ].join('\n');
+  c.fit(
+    page,
+    crewLines,
+    { font: t.fonts.sans, size: 8, leading: 1.38, color: p.ink },
+    { x: x2, y: bodyY + mm(5.2), w: w2, h: Math.max(mm(16), bodyH - mm(5.2)) },
+    { minSize: 6.5, maxLines: 5 },
+  );
+
+  // Column 3: colophon details.
+  c.fit(page, 'О выпуске', { ...s.label, color: p.muted }, { x: x3, y: bodyY, w: w3, h: mm(4) }, { minSize: 5.5, maxLines: 1 });
+  const colophon = [
+    [issue.occasion, issue.eventDate ? formatDate(issue.eventDate) : ''].filter(Boolean).join(', '),
+    [city, `${order.length} ${plural(order.length, ['рубрика', 'рубрики', 'рубрик'])}`].filter(Boolean).join(' · '),
+  ]
+    .filter(Boolean)
+    .join('\n');
+  c.fit(
+    page,
+    colophon || `№ 01 · ${issue.month}`,
+    { font: t.fonts.sans, size: 8, leading: 1.38, color: p.ink },
+    { x: x3, y: bodyY + mm(5.2), w: w3, h: Math.max(mm(16), bodyH - mm(5.2)) },
+    { minSize: 6.5, maxLines: 4 },
+  );
+}
+
+/** Measures paragraphs with an optional drop-cap overhead buffer so scaled letter text never clips. */
+function measureLetterHeight(c: Composer, s: Styles, pars: string[], style: TextStyle, width: number, hasDropCap: boolean): number {
+  const base = c.measure(pars.map((text) => ({ text, style })), width);
+  const capExtra = hasDropCap && s.t.dropCap && (pars[0]?.trimStart().length ?? 0) >= 120 ? style.size * style.leading * 1.5 : 0;
+  return base + capExtra;
+}
+
+/**
+ * Editor's letter: 3 deterministic composition variants based on letter length and photo orientation/presence:
+ *  - short/medium + portrait photo  → full-width headline, large editorial letter beside a big crisp portrait
+ *  - short/medium + landscape photo → full-width headline, wide editorial photo band, generous text below
+ *  - long letter (≥480 chars or ≥5 paragraphs) → compact top header (+ inset portrait), 2 grid-aligned columns
+ *  - short/medium without photo     → full-width headline, wide reading column + right issue marginalia rail
+ */
 function letterPage(c: Composer, s: Styles, issue: Issue, title: string, portrait: PhotoRef | undefined, order: RubricId[], surface: Surface = 'paper') {
   const t = s.t;
   const p = palette(t, surface);
   const page = c.addPage('letter', A4, p.bg);
-  let y = rubricHeader(c, s, page, {
-    kicker: 'Письмо редактора',
-    title,
-    w: mm(150),
-    size: 40,
-    minSize: 24,
-    maxLines: 4,
-    titleMaxH: mm(56),
-    surface,
-    gapAfter: mm(10),
-  });
-  const sy = y;
   const lead = issue.templateDraft || !c.input.draft.lead.trim() ? templateLetter(c, issue, order) : c.input.draft.lead;
-  // A short letter is set larger: it should hold the page, not sit in its corner.
-  const leadRoom = A4.h - BOTTOM - mm(34) - y - mm(34);
-  const leadScale = [1.6, 1.45, 1.3, 1.15].find((k) => c.measure(paragraphs(lead).map((par) => ({ text: par, style: { ...s.lede, size: s.lede.size * k, leading: 1.45 } })), mm(112)) <= leadRoom) ?? 1.15;
-  const leadStyle: TextStyle = { ...s.lede, size: s.lede.size * leadScale, leading: 1.45, color: p.ink };
-  const leadFlow = withDropCap(c, s, page, paragraphs(lead).map((par) => ({ text: par, style: leadStyle })), { x: MARGIN, y, w: mm(112), h: mm(120) });
-  const { used } = c.text(page, leadFlow.flowables, leadFlow.frame);
-  y = leadFlow.frame.y + used + mm(8);
-  c.fit(page, 'С любовью,', { ...s.deck, size: 13, color: p.ink }, { x: MARGIN, y, w: mm(80), h: mm(7) }, { minSize: 9, maxLines: 1 });
-  // Allowed script accent #1 of 2: the editorial signature.
-  scriptWord(c, s, page, 'редакция Cover Me', { x: MARGIN, y: y + mm(6), w: mm(100), h: mm(15) }, { angle: -3 });
+  const pars = paragraphs(lead);
+  const isLong = lead.length >= 480 || pars.length >= 5;
+  const impY = A4.h - BOTTOM - mm(38);
+  const bodyBottom = impY - mm(7);
+  const sigH = mm(23);
 
-  // Side column: the hero portrait print (clean, without tape or sticker).
-  const side = { x: MARGIN + mm(122), w: CONTENT.w - mm(122) };
-  if (portrait) {
-    const w = side.w + mm(4);
-    const h = printHeight(portrait, w, true, 1.15);
-    const cx = side.x + side.w / 2 - mm(1);
-    print(c, s, page, portrait, { cx, cy: sy + h / 2 + mm(3), w, angle: 2, caption: issue.hero, ratio: 1.15, tape: false, focusY: 0.25 });
+  const drawSignature = (x: number, y: number, w: number) => {
+    const sy = Math.min(y, bodyBottom - sigH);
+    c.fit(page, 'С любовью,', { ...s.deck, size: 12.5, color: p.ink }, { x, y: sy, w, h: mm(6.5) }, { minSize: 9, maxLines: 1 });
+    // Allowed script accent #1 of 2: the editorial signature.
+    scriptWord(c, s, page, 'редакция Cover Me', { x, y: sy + mm(6), w: Math.min(w, mm(96)), h: mm(14) }, { angle: -3, color: p.accent });
+  };
+
+  if (isLong) {
+    // Variant 2: long letter → compact top zone (+ optional inset portrait) and 2 grid-aligned columns.
+    const hasPhoto = Boolean(portrait);
+    const headerW = hasPhoto ? CONTENT.w * 0.62 : CONTENT.w;
+    let top = rubricHeader(c, s, page, {
+      kicker: 'Письмо редактора',
+      title,
+      w: headerW,
+      size: 36,
+      minSize: 20,
+      maxLines: 3,
+      titleMaxH: mm(44),
+      surface,
+      gapAfter: mm(6),
+    });
+    if (portrait) {
+      const pw = CONTENT.w * 0.34;
+      const ph = Math.max(mm(48), Math.min(mm(64), top - TOP + mm(10)));
+      const px = A4.w - MARGIN - pw;
+      c.image(page, portrait, { x: px, y: TOP, w: pw, h: ph }, { focusY: isLandscape(portrait) ? 0.45 : 0.22 });
+      photoCaption(c, s, page, `${issue.hero} · Герой номера`, { x: px, y: TOP + ph + mm(2.2), w: pw, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+      top = Math.max(top, TOP + ph + mm(10));
+    }
+    rule(c, s, page, MARGIN, top - mm(3), CONTENT.w, { variant: 'hairline', surface });
+    const colsTop = top + mm(3);
+    const colsH = bodyBottom - colsTop;
+    const [left, right] = columns({ x: MARGIN, y: colsTop, w: CONTENT.w, h: colsH }, 2, GUTTER * 1.4) as [Box, Box];
+    const capacity = left.h + Math.max(mm(30), right.h - sigH - mm(4));
+    const planScale = s.body.size / (t.fonts.body !== t.fonts.sans ? 9 : 9.4);
+    const sizes = [12.4, 11.6, 11, 10.4, 9.8, 9.2, 8.6, 8].map((sz) => sz * planScale);
+    const chosenSize =
+      sizes.find((sz) => measureLetterHeight(c, s, pars, { ...s.body, size: sz, leading: 1.48, paragraphSpacing: 5.5 }, left.w, true) <= capacity) ??
+      sizes.at(-1)!;
+    const colStyle: TextStyle = { ...s.body, size: chosenSize, leading: 1.48, color: p.ink, paragraphSpacing: 5.5 };
+    const flowables = pars.map((text) => ({ text, style: colStyle }));
+    const capped = withDropCap(c, s, page, flowables, left, surface);
+    const capH = left.h - capped.frame.h;
+    const story = c.story(capped.flowables, left.w);
+    // Balance the two columns so column 2 carries real weight beside column 1 instead of leaving a void.
+    const totalH = story.remainingHeight + capH;
+    const balH = Math.min(colsH, Math.max(mm(65), Math.ceil((totalH + sigH + mm(8)) / 2)));
+    const leftFrame = { ...capped.frame, h: Math.max(mm(24), balH - capH) };
+    const rightFrame = { ...right, h: Math.max(mm(24), Math.min(right.h - sigH - mm(4), balH)) };
+    const lastUsed = c.flow(page, story, [leftFrame, rightFrame]);
+    // If a slight wrap overflowed the balanced estimate, finish cleanly inside the remaining right column.
+    let endY = rightFrame.y + lastUsed;
+    if (!story.done) {
+      const extraH = right.h - sigH - mm(4) - lastUsed;
+      if (extraH > mm(6)) endY += c.flow(page, story, [{ ...right, y: endY, h: extraH }]);
+    }
+    drawSignature(right.x, endY + mm(6), right.w);
+  } else if (portrait && isLandscape(portrait)) {
+    // Variant 1b: short/medium letter + landscape photo → wide editorial photo band + generous text below.
+    let y = rubricHeader(c, s, page, {
+      kicker: 'Письмо редактора',
+      title,
+      w: CONTENT.w,
+      size: 38,
+      minSize: 22,
+      maxLines: 2,
+      titleMaxH: mm(34),
+      surface,
+      gapAfter: mm(6),
+    });
+    const photoH = mm(74);
+    c.image(page, portrait, { x: MARGIN, y, w: CONTENT.w, h: photoH }, { focusY: 0.45 });
+    photoCaption(c, s, page, `${issue.hero} · Герой номера`, { x: MARGIN, y: y + photoH + mm(2.5), w: CONTENT.w, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+    y += photoH + mm(10);
+    rule(c, s, page, MARGIN, y - mm(2.5), CONTENT.w, { variant: 'hairline', surface });
+    const textW = CONTENT.w * 0.8;
+    const availH = bodyBottom - y - sigH - mm(4);
+    const leadScale =
+      [1.22, 1.12, 1.04, 0.96, 0.88, 0.8].find(
+        (k) => measureLetterHeight(c, s, pars, { ...s.lede, size: s.lede.size * k, leading: 1.45, color: p.ink }, textW, true) <= availH,
+      ) ?? 0.8;
+    const leadStyle: TextStyle = { ...s.lede, size: s.lede.size * leadScale, leading: 1.45, color: p.ink };
+    const capped = withDropCap(c, s, page, pars.map((text) => ({ text, style: leadStyle })), { x: MARGIN, y, w: textW, h: availH + mm(2) }, surface);
+    const { used } = c.text(page, capped.flowables, capped.frame);
+    drawSignature(MARGIN, capped.frame.y + used + mm(5), textW);
+  } else if (portrait) {
+    // Variant 1a: short/medium letter + portrait photo → full-width headline, large editorial letter beside big portrait.
+    const y = rubricHeader(c, s, page, {
+      kicker: 'Письмо редактора',
+      title,
+      w: CONTENT.w,
+      size: 40,
+      minSize: 22,
+      maxLines: 3,
+      titleMaxH: mm(44),
+      rule: 'hairline',
+      surface,
+      gapAfter: mm(8),
+    });
+    const leftW = mm(90);
+    const sideX = MARGIN + leftW + mm(8);
+    const sideW = CONTENT.w - leftW - mm(8);
+    const zoneH = bodyBottom - y;
+    const photoH = Math.min(zoneH - mm(10), sideW * 1.68);
+    c.image(page, portrait, { x: sideX, y, w: sideW, h: photoH }, { focusY: 0.22 });
+    if (t.id === 'noir') {
+      c.rect(page, { x: sideX, y, w: sideW, h: photoH }, undefined, { stroke: { color: p.rule, width: 0.6 } });
+    }
+    photoCaption(c, s, page, `${issue.hero} · Герой номера`, { x: sideX, y: y + photoH + mm(2.8), w: sideW, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+
+    const availH = zoneH - sigH - mm(4);
+    const leadScale =
+      [1.34, 1.24, 1.14, 1.04, 0.96, 0.88, 0.8, 0.72].find(
+        (k) => measureLetterHeight(c, s, pars, { ...s.lede, size: s.lede.size * k, leading: 1.44, color: p.ink }, leftW, true) <= availH,
+      ) ?? 0.72;
+    const leadStyle: TextStyle = { ...s.lede, size: s.lede.size * leadScale, leading: 1.44, color: p.ink };
+    const capped = withDropCap(c, s, page, pars.map((text) => ({ text, style: leadStyle })), { x: MARGIN, y, w: leftW, h: availH + mm(2) }, surface);
+    const { used } = c.text(page, capped.flowables, capped.frame);
+    drawSignature(MARGIN, capped.frame.y + used + mm(6), leftW);
+  } else {
+    // Variant 3: short/medium letter without photo → wide editorial column + right issue marginalia rail.
+    const y = rubricHeader(c, s, page, {
+      kicker: 'Письмо редактора',
+      title,
+      w: CONTENT.w,
+      size: 44,
+      minSize: 24,
+      maxLines: 3,
+      titleMaxH: mm(48),
+      rule: 'strong',
+      surface,
+      gapAfter: mm(10),
+    });
+    const leftW = CONTENT.w * 0.73;
+    const railX = MARGIN + leftW + mm(9);
+    const railW = CONTENT.w - leftW - mm(9);
+    const zoneH = bodyBottom - y;
+    c.line(page, { x: railX - mm(4.5), y }, { x: railX - mm(4.5), y: bodyBottom - mm(4) }, p.rule, 0.55);
+    const stamp = issue.age ? String(issue.age) : '01';
+    const stampUsed = c.fit(page, stamp, { font: t.fonts.numeral, size: 52, leading: 0.92, color: p.accent }, { x: railX, y, w: railW, h: mm(24) }, { minSize: 28, maxLines: 1 });
+    c.fit(page, 'Выпуск № 01', { ...s.label, color: p.ink }, { x: railX, y: y + stampUsed + mm(3), w: railW, h: mm(4) }, { minSize: 5.5, maxLines: 1 });
+    c.fit(
+      page,
+      [issue.month, issue.occasion].filter(Boolean).join('\n'),
+      { font: t.fonts.sans, size: 8, leading: 1.4, color: p.muted },
+      { x: railX, y: y + stampUsed + mm(8.5), w: railW, h: mm(18) },
+      { minSize: 6.5, maxLines: 3 },
+    );
+
+    const availH = zoneH - sigH - mm(4);
+    const scales = lead.length < 220 ? [1.85, 1.65, 1.5, 1.35, 1.2, 1.08, 0.96, 0.84] : [1.45, 1.32, 1.2, 1.1, 1, 0.9, 0.8];
+    const leadScale =
+      scales.find(
+        (k) => measureLetterHeight(c, s, pars, { ...s.lede, size: s.lede.size * k, leading: 1.46, color: p.ink }, leftW, true) <= availH,
+      ) ?? 0.8;
+    const leadStyle: TextStyle = { ...s.lede, size: s.lede.size * leadScale, leading: 1.46, color: p.ink };
+    const capped = withDropCap(c, s, page, pars.map((text) => ({ text, style: leadStyle })), { x: MARGIN, y, w: leftW, h: availH + mm(2) }, surface);
+    const { used } = c.text(page, capped.flowables, capped.frame);
+    drawSignature(MARGIN, capped.frame.y + used + mm(7), leftW);
   }
-  // Impressum at the foot of the page, like a real masthead.
-  const credits = c.input.source.contributions.map((x) => x.authorName);
-  const impY = A4.h - BOTTOM - mm(34);
-  rule(c, s, page, MARGIN, impY, CONTENT.w, { variant: 'strong', surface });
-  const cols = columns({ x: MARGIN, y: impY + mm(5), w: CONTENT.w, h: mm(28) }, 3, GUTTER);
-  const blocks: Array<[string, string]> = [
-    ['Герой номера', issue.hero],
-    ['Над номером работали', credits.length > 0 ? credits.slice(0, 10).join(', ') : 'Редакция Cover Me'],
-    ['Выпуск', [`№ 01, ${issue.month.toLowerCase()}`, issue.occasion].filter(Boolean).join(' · ')],
-  ];
-  blocks.forEach(([label, value], i) => {
-    c.fit(page, label, { ...s.label, color: p.muted }, { ...cols[i]!, h: mm(4) }, { minSize: 5, maxLines: 1 });
-    c.fit(page, value, { font: t.fonts.sans, size: 8.5, leading: 1.35, color: p.ink }, { ...cols[i]!, y: cols[i]!.y + mm(5.5), h: mm(22) }, { minSize: 6.5, maxLines: 5 });
-  });
+
+  drawMasthead(c, s, page, issue, order, surface, impY);
   folio(c, s, page, issue, undefined, { surface });
 }
 
-function fillContents(c: Composer, s: Styles, page: Page, issue: Issue, entries: ContentsEntry[]) {
+/**
+ * Table of contents: 3 deterministic composition variants based on entry count and photo presence/orientation:
+ *  - portrait photo + ≤10 entries  → classic split: spacious single-column index beside full-bleed portrait
+ *  - photo + >10 entries (or landscape photo) → top editorial hero showcase + 2-column full-width directory
+ *  - no photo → Swiss typographic index with large graphic issue numeral (1 col if ≤8, 2 cols if >8)
+ */
+function fillContents(
+  c: Composer,
+  s: Styles,
+  page: Page,
+  issue: Issue,
+  entries: ContentsEntry[],
+  photo: PhotoRef | undefined,
+  surface: Surface = 'paper',
+) {
   const t = s.t;
-  const width = A4.w * 0.56 - MARGIN - mm(8);
-  let y = rubricHeader(c, s, page, {
-    kicker: 'В этом номере',
-    title: 'Содержание',
-    w: width,
-    size: 40,
-    minSize: 22,
-    maxLines: 1,
-    titleMaxH: mm(20),
-    rule: 'short',
-    surface: 'paper',
-    gapAfter: mm(6),
-  });
-  const list = entries.slice(0, 14);
-  const step = Math.min(mm(21), (A4.h - BOTTOM - mm(10) - y) / Math.max(1, list.length));
-  for (const entry of list) {
-    c.fit(page, String(entry.page).padStart(2, '0'), { font: t.fonts.numeral, size: 28, leading: 1, color: s.kicker.color }, { x: MARGIN, y, w: mm(18), h: mm(11) }, { minSize: 16, maxLines: 1 });
-    const used = c.fit(page, entry.title, { font: t.fonts.serifBold, size: 14, leading: 1.1, color: t.ink, uppercase: t.headlineUppercase }, { x: MARGIN + mm(20), y: y + mm(0.5), w: width - mm(20), h: mm(7) }, { minSize: 9, maxLines: 1 });
-    c.fit(page, entry.note, { font: t.fonts.sans, size: 8, leading: 1.3, color: t.muted }, { x: MARGIN + mm(20), y: y + used + mm(1.5), w: width - mm(20), h: mm(5) }, { minSize: 6, maxLines: 1 });
-    rule(c, s, page, MARGIN, y + step - mm(3), width, { surface: 'paper', thickness: 0.5 });
-    y += step;
+  const p = palette(t, surface);
+  const list = entries.slice(0, 18);
+  const numColor = p.accent;
+
+  const drawRow = (entry: ContentsEntry, box: Box, compact: boolean, showRule: boolean) => {
+    const numW = compact ? mm(14) : mm(19);
+    const numSize = compact ? 24 : 32;
+    const titleSize = compact ? 11.2 : 14;
+    const noteSize = compact ? 7.4 : 8.2;
+    const textX = box.x + numW + mm(2);
+    const textW = box.w - numW - mm(2);
+    c.fit(
+      page,
+      String(entry.page).padStart(2, '0'),
+      { font: t.fonts.numeral, size: numSize, leading: 0.95, color: numColor },
+      { x: box.x, y: box.y + mm(0.4), w: numW, h: Math.min(box.h - mm(2), compact ? mm(10) : mm(13)) },
+      { minSize: compact ? 15 : 18, maxLines: 1 },
+    );
+    const titleMaxH = compact ? Math.min(mm(9.6), box.h * 0.56) : Math.min(mm(13), box.h * 0.54);
+    const used = c.fit(
+      page,
+      entry.title,
+      { font: t.fonts.serifBold, size: titleSize, leading: compact ? 1.05 : 1.12, color: p.ink, uppercase: t.headlineUppercase },
+      { x: textX, y: box.y + mm(0.4), w: textW, h: titleMaxH },
+      { minSize: compact ? 8.5 : 10, maxLines: 2 },
+    );
+    if (entry.note && box.h - used > mm(5.2)) {
+      c.fit(
+        page,
+        entry.note,
+        { font: t.fonts.sans, size: noteSize, leading: 1.22, color: p.muted },
+        { x: textX, y: box.y + used + (compact ? mm(1.1) : mm(1.5)), w: textW, h: Math.min(mm(4.5), box.h - used - mm(2.6)) },
+        { minSize: 6, maxLines: 1 },
+      );
+    }
+    if (showRule) {
+      rule(c, s, page, box.x, box.y + box.h - mm(1.2), box.w, { surface, thickness: 0.5 });
+    }
+  };
+
+  if (photo && !isLandscape(photo) && list.length <= 10) {
+    // Variant A: split portrait — full-height right portrait beside spacious graphic-numeral index.
+    const split = A4.w * 0.54;
+    c.image(page, photo, { x: split, y: -BLEED, w: A4.w - split + BLEED, h: A4.h + 2 * BLEED }, { focusY: 0.22 });
+    shade(c, s, page, A4.h - mm(44), A4.h + BLEED, 0.55, 'up');
+    photoCaption(
+      c,
+      s,
+      page,
+      `${issue.hero} · Фото из личного архива`,
+      { x: split + mm(6), y: A4.h - mm(15), w: A4.w - split - mm(12), h: mm(4) },
+      { surface: 'photo', credit: true, maxLines: 1 },
+    );
+    const width = split - MARGIN - mm(8);
+    let y = rubricHeader(c, s, page, {
+      kicker: 'В этом номере',
+      title: 'Содержание',
+      w: width,
+      size: 40,
+      minSize: 22,
+      maxLines: 1,
+      titleMaxH: mm(20),
+      rule: 'short',
+      surface,
+      gapAfter: mm(6),
+    });
+    const availH = A4.h - BOTTOM - mm(4) - y;
+    const step = Math.min(mm(27), availH / Math.max(1, list.length));
+    list.forEach((entry, i) => {
+      drawRow(entry, { x: MARGIN, y, w: width, h: step }, false, i < list.length - 1);
+      y += step;
+    });
+  } else if (photo) {
+    // Variant B: editorial showcase + 2-column full-width directory (for rich >10-entry issues or landscape photos).
+    const heroBottom = mm(108);
+    const photoX = MARGIN + CONTENT.w * 0.45;
+    const photoW = A4.w - photoX + BLEED;
+    c.image(page, photo, { x: photoX, y: -BLEED, w: photoW, h: heroBottom + BLEED }, { focusY: isLandscape(photo) ? 0.45 : 0.22 });
+    const leftW = CONTENT.w * 0.42;
+    const headerY = rubricHeader(c, s, page, {
+      kicker: 'В этом номере',
+      title: 'Содержание',
+      w: leftW,
+      size: 40,
+      minSize: 22,
+      maxLines: 1,
+      titleMaxH: mm(20),
+      rule: 'short',
+      surface,
+      gapAfter: mm(5),
+    });
+    const issueMeta = [`Выпуск № 01 · ${issue.month}`, issue.occasion].filter(Boolean).join('\n');
+    c.fit(page, issueMeta, { font: t.fonts.serifItalic, size: 12.5, leading: 1.32, color: p.ink }, { x: MARGIN, y: headerY, w: leftW, h: mm(16) }, { minSize: 9, maxLines: 2 });
+    const stats = `${list.length} ${plural(list.length, ['рубрика', 'рубрики', 'рубрик'])}  ·  ${c.pages.length} ${plural(c.pages.length, ['страница', 'страницы', 'страниц'])}`;
+    photoCaption(c, s, page, stats, { x: MARGIN, y: heroBottom - mm(12), w: leftW, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+    photoCaption(c, s, page, `${issue.hero} · Из личного архива`, { x: MARGIN, y: heroBottom - mm(6.5), w: leftW, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+
+    rule(c, s, page, MARGIN, heroBottom + mm(4), CONTENT.w, { variant: 'strong', surface });
+    const dirTop = heroBottom + mm(10);
+    const dirH = A4.h - BOTTOM - mm(2) - dirTop;
+    const cols = columns({ x: MARGIN, y: dirTop, w: CONTENT.w, h: dirH }, 2, GUTTER * 1.6);
+    const perCol = Math.ceil(list.length / 2);
+    const step = Math.min(mm(24), dirH / Math.max(1, perCol));
+    [list.slice(0, perCol), list.slice(perCol)].forEach((group, colIdx) => {
+      const col = cols[colIdx]!;
+      group.forEach((entry, i) => {
+        drawRow(entry, { x: col.x, y: col.y + i * step, w: col.w, h: step }, true, i < group.length - 1);
+      });
+    });
+  } else {
+    // Variant C: pure typographic Swiss index (no photo).
+    const stamp = issue.age ? String(issue.age) : '01';
+    c.fit(page, stamp, { font: t.fonts.numeral, size: 64, leading: 0.9, color: numColor, align: 'right' }, { x: A4.w - MARGIN - mm(44), y: TOP - mm(1), w: mm(44), h: mm(26) }, { minSize: 36, maxLines: 1 });
+    photoCaption(c, s, page, `Выпуск № 01 · ${issue.month}`, { x: A4.w - MARGIN - mm(54), y: TOP + mm(24), w: mm(54), h: mm(4) }, { surface, align: 'right', credit: true, maxLines: 1 });
+    const y = rubricHeader(c, s, page, {
+      kicker: 'В этом номере',
+      title: 'Содержание',
+      w: CONTENT.w - mm(48),
+      size: 46,
+      minSize: 26,
+      maxLines: 1,
+      titleMaxH: mm(24),
+      surface,
+      gapAfter: mm(6),
+    });
+    rule(c, s, page, MARGIN, y - mm(2), CONTENT.w, { variant: 'strong', surface });
+    const dirTop = y + mm(4);
+    const dirH = A4.h - BOTTOM - mm(4) - dirTop;
+    if (list.length <= 8) {
+      const step = Math.min(mm(30), dirH / Math.max(1, list.length));
+      list.forEach((entry, i) => {
+        drawRow(entry, { x: MARGIN, y: dirTop + i * step, w: CONTENT.w, h: step }, false, i < list.length - 1);
+      });
+    } else {
+      const cols = columns({ x: MARGIN, y: dirTop, w: CONTENT.w, h: dirH }, 2, GUTTER * 1.6);
+      const perCol = Math.ceil(list.length / 2);
+      const step = Math.min(mm(26), dirH / Math.max(1, perCol));
+      [list.slice(0, perCol), list.slice(perCol)].forEach((group, colIdx) => {
+        const col = cols[colIdx]!;
+        group.forEach((entry, i) => {
+          drawRow(entry, { x: col.x, y: col.y + i * step, w: col.w, h: step }, true, i < group.length - 1);
+        });
+      });
+    }
   }
-  folio(c, s, page, issue, 2, { surface: 'paper' });
+
+  folio(c, s, page, issue, 2, { surface });
 }
 
 function hasDossier(c: Composer): boolean {
@@ -944,44 +1287,117 @@ function hasDossier(c: Composer): boolean {
   return ['birthday', 'profession', 'city'].some((f) => m.text('hero', f)) || Boolean(m.text('interview', 'threeWords'));
 }
 
+/**
+ * Renders a structured editorial data grid for dossier fields:
+ *  - ≤3 fields → full-width horizontal label/value rows at large editorial scale
+ *  - ≥4 fields → 2-column grid with proportional row heights, plus a full-width feature row for an odd final field
+ */
+function drawDossierGrid(
+  c: Composer,
+  s: Styles,
+  page: Page,
+  rows: Array<[string, string]>,
+  box: Box,
+  surface: Surface,
+) {
+  if (rows.length === 0) return;
+  const t = s.t;
+  const p = palette(t, surface);
+  const labelColor = t.id === 'noir' ? p.accent : p.muted;
+
+  if (rows.length <= 3) {
+    const labelW = box.w * 0.28;
+    const valW = box.w - labelW - GUTTER;
+    const weights = rows.map(([, v]) => Math.max(1, Math.ceil(v.length / 26)));
+    const totalW = weights.reduce((a, b) => a + b, 0);
+    let y = box.y;
+    rows.forEach(([label, value], i) => {
+      const rowH = (box.h * weights[i]!) / totalW;
+      if (i > 0) rule(c, s, page, box.x, y, box.w, { surface, thickness: 0.55 });
+      c.fit(page, label, { ...s.label, size: 8, color: labelColor }, { x: box.x, y: y + mm(4), w: labelW, h: rowH - mm(8) }, { minSize: 6, maxLines: 2, verticalAlign: 'middle' });
+      c.fit(
+        page,
+        value,
+        { ...s.value, size: Math.min(24, s.value.size * 1.45), leading: 1.18, color: p.ink },
+        { x: box.x + labelW + GUTTER, y: y + mm(4), w: valW, h: rowH - mm(8) },
+        { minSize: 11, maxLines: 3, verticalAlign: 'middle' },
+      );
+      y += rowH;
+    });
+    rule(c, s, page, box.x, box.y + box.h, box.w, { surface, thickness: 0.55 });
+    return;
+  }
+
+  // Pair rows into 2 columns; an odd final field gets a signature full-width feature band at the bottom.
+  const hasFeature = rows.length % 2 === 1;
+  const featureRow = hasFeature ? rows.at(-1)! : undefined;
+  const paired = hasFeature ? rows.slice(0, -1) : rows;
+  const pairCount = paired.length / 2;
+  const colGap = GUTTER * 1.8;
+  const colW = (box.w - colGap) / 2;
+  const pairWeights = Array.from({ length: pairCount }, (_, r) => {
+    const a = paired[r * 2]![1].length;
+    const b = paired[r * 2 + 1]![1].length;
+    return Math.max(1, Math.min(2.2, Math.max(a, b) / 24));
+  });
+  const featureWeight = featureRow ? Math.max(1.05, Math.min(1.6, featureRow[1].length / 36)) : 0;
+  const totalWeight = pairWeights.reduce((a, b) => a + b, 0) + featureWeight;
+  const pairAreaH = (box.h * pairWeights.reduce((a, b) => a + b, 0)) / totalWeight;
+  // Subtle vertical centre hairline ties the 2-column dossier grid together like a real print fact-sheet.
+  if (pairCount > 0) {
+    c.line(page, { x: box.x + colW + colGap / 2, y: box.y + mm(2) }, { x: box.x + colW + colGap / 2, y: box.y + pairAreaH - mm(2) }, p.rule, 0.45);
+  }
+
+  let y = box.y;
+  for (let r = 0; r < pairCount; r++) {
+    const rowH = (box.h * pairWeights[r]!) / totalWeight;
+    const roomyCell = rowH >= mm(42);
+    const valSize = roomyCell ? Math.min(22, s.value.size * 1.42) : Math.min(16.5, s.value.size * 1.08);
+    const isExpressiveRow = r === pairCount - 1 && !hasFeature && roomyCell;
+    for (let col = 0; col < 2; col++) {
+      const [label, value] = paired[r * 2 + col]!;
+      const cx = box.x + col * (colW + colGap);
+      if (r > 0) rule(c, s, page, cx, y, colW, { surface, thickness: 0.55 });
+      const labelY = y + (roomyCell ? mm(6) : mm(3.2));
+      c.fit(page, label, { ...s.label, size: roomyCell ? 7.8 : s.label.size, color: labelColor }, { x: cx, y: labelY, w: colW, h: mm(4.5) }, { minSize: 5.5, maxLines: 1 });
+      c.fit(
+        page,
+        value,
+        { ...(isExpressiveRow ? { font: t.fonts.serifItalic, size: valSize, leading: 1.15 } : { ...s.value, size: valSize, leading: 1.16 }), color: p.ink },
+        { x: cx, y: labelY + mm(6.5), w: colW, h: Math.max(mm(10), rowH - (roomyCell ? mm(16) : mm(11))) },
+        { minSize: 10, maxLines: 3, ...(roomyCell ? { verticalAlign: 'middle' as const } : {}) },
+      );
+    }
+    y += rowH;
+  }
+
+  if (featureRow) {
+    const [label, value] = featureRow;
+    const rowH = box.y + box.h - y;
+    rule(c, s, page, box.x, y, box.w, { variant: 'accent', surface, thickness: 0.8 });
+    c.fit(page, label, { ...s.label, color: labelColor }, { x: box.x, y: y + mm(3.8), w: box.w, h: mm(4) }, { minSize: 5.5, maxLines: 1 });
+    c.fit(
+      page,
+      value,
+      { font: t.fonts.serifItalic, size: Math.min(22, s.value.size * 1.4), leading: 1.18, color: p.ink },
+      { x: box.x, y: y + mm(9.2), w: box.w, h: Math.max(mm(10), rowH - mm(11)) },
+      { minSize: 11, maxLines: 3 },
+    );
+  }
+  rule(c, s, page, box.x, box.y + box.h, box.w, { surface, thickness: 0.55 });
+}
+
+/**
+ * Dossier / «Анкета героя»: 3 deterministic variants by filled-field count and photo orientation/presence:
+ *  - portrait photo + ≥5 fields → top-left portrait + top-right header & short identity facts, full-width 2-col data grid below
+ *  - landscape photo OR ≤4 fields with photo → header (+ graphic year/age), full-bleed wide photo band, full-width grid below
+ *  - no photo → typographic «Личное дело» sheet with graphic year/age, top metadata strip, spacious grid below
+ */
 function dossierPage(c: Composer, s: Styles, issue: Issue, r: { title: string; deck: string }, portrait: PhotoRef | undefined, surface: Surface = 'tint') {
   const t = s.t;
   const p = palette(t, surface);
   const m = c.materials;
   const page = c.addPage('dossier', A4, p.bg);
-  let x = MARGIN;
-  if (portrait && t.portraitShape === 'circle') {
-    // Tender: a large round portrait at the top, the file below it.
-    const d = mm(96);
-    c.image(page, portrait, { x: (A4.w - d) / 2, y: TOP, w: d, h: d }, { shape: 'circle', focusY: 0.25 });
-    c.rect(page, { x: (A4.w - d) / 2 - mm(3), y: TOP - mm(3), w: d + mm(6), h: d + mm(6) }, undefined, { stroke: { color: p.accent, width: 0.6 }, radius: (d + mm(6)) / 2 });
-  } else if (portrait) {
-    const split = A4.w * 0.46;
-    c.image(page, portrait, { x: -BLEED, y: -BLEED, w: split + BLEED, h: A4.h + 2 * BLEED }, { focusY: 0.25 });
-    if (c.pages.length % 2 === 0) {
-      c.rect(page, { x: -BLEED, y: A4.h - mm(28), w: split + BLEED, h: mm(28) + BLEED }, undefined, {
-        gradient: { color: t.shadow, stops: [[0, 0], [0.5, 0.14], [1, 0.4]] },
-      });
-    }
-    x = split + mm(10);
-  }
-  const round = Boolean(portrait) && t.portraitShape === 'circle';
-  const top = round ? TOP + mm(108) : TOP;
-  const w = A4.w - x - MARGIN;
-  let y = rubricHeader(c, s, page, {
-    kicker: 'Досье',
-    title: r.title,
-    deck: r.deck,
-    x,
-    y: top,
-    w,
-    size: round ? 40 : 42,
-    minSize: 22,
-    maxLines: 2,
-    titleMaxH: mm(30),
-    surface,
-    gapAfter: mm(8),
-  });
 
   const birthday = m.text('hero', 'birthday');
   const rows: Array<[string, string]> = [
@@ -994,25 +1410,127 @@ function dossierPage(c: Composer, s: Styles, issue: Issue, r: { title: string; d
     ['Мечтает', m.text('interview', 'dream')],
   ].filter((row): row is [string, string] => Boolean(row[1]));
 
-  // Two columns of facts under a round portrait, one column beside a tall one.
-  const colCount = round ? 2 : 1;
-  const colW = (w - GUTTER * (colCount - 1)) / colCount;
-  const startY = y;
-  // Beside a tall portrait the rows share the height of the page, with larger type when there is room.
-  const step = Math.min(mm(32), (A4.h - BOTTOM - mm(4) - y) / Math.max(1, rows.length));
-  const roomy = !round && step > mm(25);
-  rows.forEach(([label, value], i) => {
-    const col = round ? i % 2 : 0;
-    const cx = x + col * (colW + GUTTER);
-    const rowY = round ? startY + Math.floor(i / 2) * mm(19) : roomy ? startY + i * step : y;
-    if (rowY > A4.h - BOTTOM - mm(14)) return;
-    rule(c, s, page, cx, rowY, colW, { variant: 'accent', surface, thickness: 0.6 });
-    c.fit(page, label, { ...s.label, color: p.muted }, { x: cx, y: rowY + mm(3), w: colW, h: mm(4) }, { minSize: 5, maxLines: 1 });
-    const h = c.fit(page, value, { ...(roomy ? { ...s.value, size: s.value.size * 1.3 } : s.value), color: p.ink }, { x: cx, y: rowY + mm(8), w: colW, h: round ? mm(10) : roomy ? step - mm(11) : mm(20) }, { minSize: 9, maxLines: round ? 1 : 3 });
-    if (!round) y += h + mm(12);
-  });
-  const folioOnPhoto = Boolean(portrait) && !round && c.pages.length % 2 === 0;
-  folio(c, s, page, issue, undefined, folioOnPhoto ? { surface, color: t.onPhoto } : { surface });
+  const graphicBadge = issue.birthYear ?? (issue.age ? String(issue.age) : undefined);
+  const shortKeys = new Set(['Дата рождения', 'Знак зодиака', 'Город']);
+  const shortRows = rows.filter(([k]) => shortKeys.has(k));
+
+  if (portrait && !isLandscape(portrait) && rows.length >= 5) {
+    // Variant A: portrait photo top-left + identity facts top-right + full-width structured data grid below.
+    const splitX = A4.w * 0.45;
+    const topZoneBottom = mm(150);
+    c.image(page, portrait, { x: -BLEED, y: -BLEED, w: splitX + BLEED, h: topZoneBottom + BLEED }, { focusY: 0.22 });
+
+    const rx = splitX + mm(9);
+    const rw = A4.w - MARGIN - rx;
+    let ry = rubricHeader(c, s, page, {
+      kicker: 'Досье',
+      title: r.title,
+      deck: r.deck,
+      x: rx,
+      y: TOP,
+      w: rw,
+      size: 38,
+      minSize: 22,
+      maxLines: 2,
+      titleMaxH: mm(28),
+      rule: 'short',
+      surface,
+      gapAfter: mm(5),
+    });
+
+    // Place up to 3 crisp identity rows beside the portrait (keeping ≥3 rows for the bottom grid).
+    const maxSide = Math.min(shortRows.length, Math.max(0, rows.length - 3));
+    const sideRows = shortRows.slice(0, maxSide);
+    const sideSet = new Set(sideRows);
+    const gridRows = rows.filter((row) => !sideSet.has(row));
+    const labelColor = t.id === 'noir' ? p.accent : p.muted;
+
+    if (sideRows.length > 0) {
+      const sideH = topZoneBottom - mm(4) - ry;
+      const step = Math.min(mm(23), sideH / sideRows.length);
+      sideRows.forEach(([label, value], i) => {
+        const y = ry + i * step;
+        if (i > 0) rule(c, s, page, rx, y, rw, { surface, thickness: 0.5 });
+        c.fit(page, label, { ...s.label, color: labelColor }, { x: rx, y: y + mm(2.6), w: rw, h: mm(4) }, { minSize: 5.5, maxLines: 1 });
+        c.fit(page, value, { ...s.value, size: 13.5, leading: 1.18, color: p.ink }, { x: rx, y: y + mm(7.5), w: rw, h: Math.max(mm(8), step - mm(9)) }, { minSize: 9.5, maxLines: 2 });
+      });
+    }
+
+    const gridTop = topZoneBottom + mm(8);
+    rule(c, s, page, MARGIN, topZoneBottom + mm(5), CONTENT.w, { variant: 'strong', surface });
+    drawDossierGrid(c, s, page, gridRows, { x: MARGIN, y: gridTop, w: CONTENT.w, h: A4.h - BOTTOM - gridTop - mm(2) }, surface);
+  } else if (portrait) {
+    // Variant B: landscape photo OR sparse dossier (≤4 fields) → header + wide photo band + full-width grid below.
+    const headerW = graphicBadge ? CONTENT.w - mm(42) : CONTENT.w;
+    if (graphicBadge) {
+      c.fit(
+        page,
+        graphicBadge,
+        { font: t.fonts.numeral, size: 48, leading: 0.9, color: p.accent, align: 'right' },
+        { x: A4.w - MARGIN - mm(40), y: TOP + mm(1), w: mm(40), h: mm(22) },
+        { minSize: 28, maxLines: 1 },
+      );
+    }
+    const y = rubricHeader(c, s, page, {
+      kicker: 'Досье',
+      title: r.title,
+      deck: r.deck,
+      w: headerW,
+      size: 42,
+      minSize: 22,
+      maxLines: 2,
+      titleMaxH: mm(30),
+      surface,
+      gapAfter: mm(6),
+    });
+    const bannerH = rows.length <= 4 ? mm(92) : mm(74);
+    c.image(page, portrait, { x: -BLEED, y, w: A4.w + 2 * BLEED, h: bannerH }, { focusY: isLandscape(portrait) ? 0.48 : 0.24 });
+    const gridTop = y + bannerH + mm(8);
+    drawDossierGrid(c, s, page, rows, { x: MARGIN, y: gridTop, w: CONTENT.w, h: A4.h - BOTTOM - gridTop - mm(2) }, surface);
+  } else {
+    // Variant C: typographic dossier (no photo) → graphic header + identity metadata bar + spacious full-page grid.
+    const headerW = graphicBadge ? CONTENT.w - mm(48) : CONTENT.w;
+    if (graphicBadge) {
+      c.fit(
+        page,
+        graphicBadge,
+        { font: t.fonts.numeral, size: 60, leading: 0.9, color: p.accent, align: 'right' },
+        { x: A4.w - MARGIN - mm(46), y: TOP, w: mm(46), h: mm(26) },
+        { minSize: 32, maxLines: 1 },
+      );
+    }
+    let y = rubricHeader(c, s, page, {
+      kicker: 'Досье',
+      title: r.title,
+      deck: r.deck,
+      w: headerW,
+      size: 46,
+      minSize: 24,
+      maxLines: 2,
+      titleMaxH: mm(34),
+      rule: 'strong',
+      surface,
+      gapAfter: mm(8),
+    });
+    const labelColor = t.id === 'noir' ? p.accent : p.muted;
+    let remaining = rows;
+    if (shortRows.length >= 2 && rows.length >= 4) {
+      const stripCols = columns({ x: MARGIN, y, w: CONTENT.w, h: mm(22) }, shortRows.length, GUTTER);
+      shortRows.forEach(([label, value], i) => {
+        const col = stripCols[i]!;
+        c.fit(page, label, { ...s.label, color: labelColor }, { x: col.x, y: col.y, w: col.w, h: mm(4) }, { minSize: 5.5, maxLines: 1 });
+        c.fit(page, value, { ...s.value, size: 15, leading: 1.15, color: p.ink }, { x: col.x, y: col.y + mm(5.5), w: col.w, h: mm(14) }, { minSize: 10, maxLines: 2 });
+      });
+      y += mm(24);
+      rule(c, s, page, MARGIN, y, CONTENT.w, { variant: 'strong', surface });
+      y += mm(6);
+      const shortSet = new Set(shortRows);
+      remaining = rows.filter((row) => !shortSet.has(row));
+    }
+    drawDossierGrid(c, s, page, remaining, { x: MARGIN, y, w: CONTENT.w, h: A4.h - BOTTOM - y - mm(2) }, surface);
+  }
+
+  folio(c, s, page, issue, undefined, { surface });
 }
 
 function interviewSection(input: TemplateInput): { heading: string; body: string } | undefined {
@@ -1034,13 +1552,19 @@ function essaySection(input: TemplateInput): { heading: string; body: string } |
   return editorialSections(input, []).find((x) => /друз/i.test(x.heading) && !/инсайд/i.test(x.heading));
 }
 
+/**
+ * Big interview: full-bleed photo opener + editorial feature text pages with 3 density variants by text length:
+ *  - short (<850 chars)        → generous readable type (10.6–11.4pt) in a single wide column + right quote/photo rail
+ *  - medium (850–1900 chars)   → standfirst + balanced 2 columns (9.8–10.2pt) + lower photo inset & large pull quote
+ *  - long (>1900 chars)        → standfirst + 2–3 columns (9.5–9.6pt) with continuation header, 2nd quote & closing inset
+ */
 function interviewPages(
   c: Composer,
   s: Styles,
   issue: Issue,
   section: { heading: string; body: string },
   r: { title: string; deck: string },
-  pullText: string | undefined,
+  quotes: string[],
   opener: PhotoRef | undefined,
   spare: () => PhotoRef | undefined,
   room: boolean,
@@ -1048,97 +1572,311 @@ function interviewPages(
   nextPreferred: Surface,
 ) {
   const t = s.t;
-  // Opener: full-bleed photo with the headline set over it.
+  // Opener: full-bleed photo with strong bottom scrim for crisp kicker, display name, and script deck.
   if (opener) {
     rhythm.next({ kind: 'article', surfaces: ['photo'], density: 'airy', device: 'photo-opener', pin: true });
     const page = c.addPage('article', A4, t.shadow);
-    c.image(page, opener, FULL_BLEED);
-    shade(c, s, page, A4.h - mm(130), A4.h + BLEED, 0.7, 'up');
-    kicker(c, s, page, 'Большое интервью', { x: MARGIN, y: A4.h - mm(96), w: CONTENT.w, h: mm(5) }, { surface: 'photo' });
-    const used = c.fit(page, issue.hero, { ...s.headline, size: 118, color: t.onPhoto, uppercase: true }, { x: MARGIN, y: A4.h - mm(88), w: CONTENT.w, h: mm(44) }, { minSize: 44, maxLines: 1 });
+    c.image(page, opener, FULL_BLEED, { focusY: isLandscape(opener) ? 0.45 : 0.22 });
+    c.rect(page, { x: -BLEED, y: A4.h - mm(175), w: A4.w + 2 * BLEED, h: mm(175) + BLEED }, undefined, {
+      gradient: { color: t.shadow, stops: [[0, 0], [0.28, 0.22], [0.56, 0.52], [0.8, 0.72], [1, 0.85]] },
+    });
+    kicker(c, s, page, 'Большое интервью', { x: MARGIN, y: A4.h - mm(100), w: CONTENT.w, h: mm(5) }, { surface: 'photo' });
+    const nameY = A4.h - mm(88);
+    const used = c.fit(page, issue.hero, { ...s.headline, size: 112, color: t.onPhoto, uppercase: true }, { x: MARGIN, y: nameY, w: CONTENT.w, h: mm(44) }, { minSize: 44, maxLines: 1 });
     // Allowed script accent #2 of 2: the cover-story deck on the interview opener.
-    if (r.deck) scriptWord(c, s, page, r.deck, { x: MARGIN + mm(6), y: A4.h - mm(86) + used * 0.72, w: CONTENT.w - mm(12), h: mm(22) }, { angle: -3, color: t.onPhoto, size: 40 });
+    if (r.deck) {
+      const deckY = Math.min(A4.h - mm(28), nameY + used + mm(2));
+      scriptWord(c, s, page, r.deck, { x: MARGIN + mm(4), y: deckY, w: CONTENT.w - mm(8), h: mm(20) }, { angle: -2.5, color: t.onPhoto, size: 38 });
+    }
   }
 
-  // Text pages: lede, Q&A or prose in two columns, a shared pullQuote component.
-  const flowables = articleFlowables(section, s, issue.templateDraft, room ? 1.15 : 1);
-  const colW = (CONTENT.w - GUTTER) / 2;
-  let story: Story | undefined;
-  let capUsed = 0;
-  let first = true;
-  while (!story?.done) {
-    const slot = rhythm.next({ kind: 'article', surfaces: ['paper', 'tint'], density: 'dense', device: 'columns', nextPreferred });
+  const allPars = paragraphs(section.body);
+  const qa = issue.templateDraft;
+  // Prose with ≥2 paragraphs opens with a full-width editorial standfirst; paragraph 2 opens the body with a drop cap.
+  const hasStandfirst = !qa && allPars.length >= 2 && allPars[0]!.length <= 380;
+  const standfirst = hasStandfirst ? allPars[0]! : undefined;
+  const bodySection = hasStandfirst ? { heading: section.heading, body: allPars.slice(1).join('\n\n') } : section;
+
+  const totalChars = section.body.length;
+  const variant: 'single' | 'two-col' | 'multi-col' = totalChars < 850 ? 'single' : totalChars <= 1900 ? 'two-col' : 'multi-col';
+  const planScale = s.body.size / (t.fonts.body !== t.fonts.sans ? 9 : 9.4);
+
+  const primaryQuote = quotes[0];
+  const secondaryQuote = quotes[1];
+  let quote1Used = false;
+  let quote2Used = false;
+  let insetUsed = false;
+
+  const drawLowerFeature = (page: Page, surface: Surface, zoneY: number, zoneH: number, quote: string | undefined, allowPhoto: boolean) => {
+    const p = palette(t, surface);
+    rule(c, s, page, MARGIN, zoneY - mm(2.5), CONTENT.w, { variant: 'hairline', surface });
+    const photo = allowPhoto && !insetUsed && zoneH >= mm(60) ? spare() : undefined;
+    if (photo) insetUsed = true;
+
+    if (photo && quote) {
+      if (isLandscape(photo)) {
+        const pw = CONTENT.w * 0.52;
+        const ph = Math.min(zoneH - mm(8), pw * 0.68);
+        const py = zoneY + (zoneH - ph - mm(6)) / 2;
+        c.image(page, photo, { x: MARGIN, y: py, w: pw, h: ph }, { focusY: 0.45 });
+        photoCaption(c, s, page, `${issue.hero} · Из личного архива`, { x: MARGIN, y: py + ph + mm(2), w: pw, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+        const qx = MARGIN + pw + mm(8);
+        const qw = CONTENT.w - pw - mm(8);
+        renderPullQuote(c, s, page, quote, { x: qx, y: zoneY + mm(4), w: qw, h: zoneH - mm(6) }, {
+          surface,
+          rule: 'bar',
+          size: s.pull.size * 1.25,
+          minSize: 15,
+          maxLines: 5,
+          author: issue.hero,
+        });
+      } else {
+        const pw = Math.min(CONTENT.w * 0.4, (zoneH - mm(8)) * 0.78);
+        const ph = Math.min(zoneH - mm(8), pw * 1.38);
+        const py = zoneY + Math.max(0, (zoneH - ph - mm(6)) / 2);
+        c.image(page, photo, { x: MARGIN, y: py, w: pw, h: ph }, { focusY: 0.22 });
+        if (t.id === 'noir') c.rect(page, { x: MARGIN, y: py, w: pw, h: ph }, undefined, { stroke: { color: p.rule, width: 0.6 } });
+        photoCaption(c, s, page, `${issue.hero} · Из личного архива`, { x: MARGIN, y: py + ph + mm(2), w: pw, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+        const qx = MARGIN + pw + mm(10);
+        const qw = CONTENT.w - pw - mm(10);
+        const qBoxH = Math.min(zoneH - mm(6), mm(74));
+        const qy = zoneY + Math.max(mm(3), (zoneH - qBoxH) / 2);
+        renderPullQuote(c, s, page, quote, { x: qx, y: qy, w: qw, h: qBoxH }, {
+          surface,
+          rule: 'bar',
+          size: s.pull.size * 1.4,
+          minSize: 16,
+          maxLines: 5,
+          author: issue.hero,
+        });
+      }
+      return true;
+    }
+    if (quote) {
+      const qBoxH = Math.min(zoneH - mm(6), mm(68));
+      const qy = zoneY + Math.max(mm(3), (zoneH - qBoxH) / 2);
+      renderPullQuote(c, s, page, quote, { x: MARGIN + mm(10), y: qy, w: CONTENT.w - mm(20), h: qBoxH }, {
+        surface,
+        align: 'center',
+        rule: 'center',
+        size: s.pull.size * 1.5,
+        minSize: 16,
+        maxLines: 4,
+        author: issue.hero,
+      });
+      return true;
+    }
+    if (photo) {
+      const ph = Math.min(zoneH - mm(8), isLandscape(photo) ? CONTENT.w * 0.52 : mm(86));
+      const pw = isLandscape(photo) ? CONTENT.w : Math.min(CONTENT.w, ph * 1.15);
+      const px = MARGIN + (CONTENT.w - pw) / 2;
+      c.image(page, photo, { x: px, y: zoneY + mm(2), w: pw, h: ph }, { focusY: isLandscape(photo) ? 0.45 : 0.22 });
+      photoCaption(c, s, page, `${issue.hero} · Из личного архива`, { x: px, y: zoneY + mm(4) + ph, w: pw, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+      return false;
+    }
+    return false;
+  };
+
+  const drawHeaderAndStandfirst = (page: Page, surface: Surface, first: boolean): number => {
+    const p = palette(t, surface);
+    if (!first) {
+      return rubricHeader(c, s, page, {
+        kicker: 'Большое интервью · продолжение',
+        title: opener ? r.title : issue.hero,
+        continuation: true,
+        rule: 'hairline',
+        surface,
+        gapAfter: mm(6),
+      });
+    }
+    let y = rubricHeader(c, s, page, {
+      kicker: 'Большое интервью',
+      title: opener ? r.title : issue.hero,
+      deck: !standfirst && !opener ? r.deck : undefined,
+      size: 38,
+      minSize: 22,
+      maxLines: 2,
+      titleMaxH: mm(28),
+      rule: 'short',
+      credit: `Текст: редакция Cover Me   ·   Фото: из личного архива ${issue.name.gen}`,
+      surface,
+      gapAfter: mm(6),
+    });
+    if (standfirst) {
+      const sfStyle: TextStyle = { ...s.lede, size: 12.6 * planScale * (t.fonts.serif.startsWith('cormorant') ? 1.14 : 1), leading: 1.38, color: p.ink };
+      const sfUsed = c.fit(page, standfirst, sfStyle, { x: MARGIN, y, w: CONTENT.w * 0.9, h: mm(32) }, { minSize: 10, maxLines: 5 });
+      y += sfUsed + mm(4);
+      rule(c, s, page, MARGIN, y, CONTENT.w, { variant: 'hairline', surface });
+      y += mm(6);
+    }
+    return y;
+  };
+
+  // --- Variant 1: short interview (<850 chars) → generous wide column + right quote/photo rail (or lower feature). ---
+  if (variant === 'single') {
+    const bodySize = (room ? 11.4 : 10.6) * planScale;
+    const slot = rhythm.next({ kind: 'article', surfaces: ['paper', 'tint'], density: 'airy', device: 'single-feature', nextPreferred });
     const surface = slot.surface;
     const p = palette(t, surface);
     const page = c.addPage('article', A4, p.bg);
-    let top = TOP;
-    if (first) {
-      top = rubricHeader(c, s, page, {
-        kicker: 'Большое интервью',
-        title: opener ? r.title : issue.hero,
-        size: 40,
-        minSize: 22,
-        maxLines: 2,
-        titleMaxH: mm(30),
-        rule: 'short',
-        credit: `Текст: редакция Cover Me   ·   Фото: из личного архива ${issue.name.gen}`,
-        surface,
-        gapAfter: mm(8),
-      });
+    const top = drawHeaderAndStandfirst(page, surface, true);
+    const availH = A4.h - BOTTOM - top;
+    const hasRail = Boolean(primaryQuote);
+    const colW = hasRail ? CONTENT.w * 0.6 : CONTENT.w * 0.76;
+    const flowables = articleFlowables(bodySection, s, qa, bodySize, 1.54, p.ink, p.accent, !hasStandfirst);
+    const estH = c.measure(flowables, colW);
+
+    // Very short interview (<42% of available height): wide column + dramatic lower feature band with quote + photo.
+    if (estH < availH * 0.42) {
+      const wideW = CONTENT.w * 0.82;
+      const wideFlow = articleFlowables(bodySection, s, qa, bodySize * 1.08, 1.56, p.ink, p.accent, !hasStandfirst);
+      const capped = withDropCap(c, s, page, wideFlow, { x: MARGIN, y: top, w: wideW, h: availH * 0.52 }, surface);
+      const story = c.story(capped.flowables, wideW);
+      const used = c.flow(page, story, [capped.frame]);
+      const zoneY = capped.frame.y + used + mm(10);
+      const zoneH = A4.h - BOTTOM - zoneY;
+      if (zoneH >= mm(54)) {
+        drawLowerFeature(page, surface, zoneY, zoneH, primaryQuote, true);
+      }
+      folio(c, s, page, issue, undefined, { surface });
+      return;
     }
-    let [left, right] = columns({ x: MARGIN, y: top, w: CONTENT.w, h: A4.h - BOTTOM - top }, 2, GUTTER) as [Box, Box];
+
+    const leftFrame: Box = { x: MARGIN, y: top, w: colW, h: availH };
+    const capped = withDropCap(c, s, page, flowables, leftFrame, surface);
+    const story = c.story(capped.flowables, colW);
+    c.flow(page, story, [capped.frame]);
+
+    if (hasRail && primaryQuote) {
+      const railX = MARGIN + colW + mm(9);
+      const railW = CONTENT.w - colW - mm(9);
+      c.line(page, { x: railX - mm(4.5), y: top }, { x: railX - mm(4.5), y: A4.h - BOTTOM - mm(4) }, p.rule, 0.55);
+      const qUsed = renderPullQuote(c, s, page, primaryQuote, { x: railX, y: top + mm(2), w: railW, h: mm(78) }, {
+        surface,
+        rule: 'bar',
+        size: s.pull.size * 1.12,
+        minSize: 14,
+        maxLines: 6,
+        author: issue.hero,
+      });
+      const photoTop = top + qUsed + mm(12);
+      const photoRem = A4.h - BOTTOM - mm(8) - photoTop;
+      const photo = photoRem >= mm(56) ? spare() : undefined;
+      if (photo) {
+        insetUsed = true;
+        const ph = Math.min(photoRem, isLandscape(photo) ? railW * 0.72 : railW * 1.32);
+        c.image(page, photo, { x: railX, y: photoTop, w: railW, h: ph }, { focusY: isLandscape(photo) ? 0.45 : 0.22 });
+        photoCaption(c, s, page, `${issue.hero} · Из личного архива`, { x: railX, y: photoTop + ph + mm(2), w: railW, h: mm(4) }, { surface, credit: true, maxLines: 1 });
+      }
+    }
+    folio(c, s, page, issue, undefined, { surface });
+
+    // Safety continuation if a dense short Q&A slightly overflows column 1.
+    while (!story.done) {
+      const cSlot = rhythm.next({ kind: 'article', surfaces: ['paper', 'tint'], density: 'dense', device: 'columns', nextPreferred });
+      const cSurface = cSlot.surface;
+      const cp = palette(t, cSurface);
+      const cPage = c.addPage('article', A4, cp.bg);
+      const cTop = drawHeaderAndStandfirst(cPage, cSurface, false);
+      c.flow(cPage, story, [{ x: MARGIN, y: cTop, w: colW, h: A4.h - BOTTOM - cTop }]);
+      folio(c, s, cPage, issue, undefined, { surface: cSurface });
+    }
+    return;
+  }
+
+  // --- Variant 2 (medium: balanced 2 cols + lower feature) & Variant 3 (long: 2–3 cols with continuation) ---
+  const colCount = variant === 'multi-col' && !qa && totalChars > 2600 ? 3 : 2;
+  const colGutter = colCount === 3 ? mm(5) : GUTTER * 1.25;
+  const colW = (CONTENT.w - colGutter * (colCount - 1)) / colCount;
+  const bodySize = (variant === 'two-col' ? (room ? 10.6 : 9.8) : colCount === 3 ? 9.5 : room ? 10.2 : 9.6) * planScale;
+  const bodyLeading = colCount === 3 ? 1.44 : 1.48;
+
+  let story: Story | undefined;
+  let capUsed = 0;
+  let first = true;
+  let pageCount = 0;
+
+  while (!story?.done) {
+    pageCount++;
+    const slot = rhythm.next({
+      kind: 'article',
+      surfaces: ['paper', 'tint'],
+      density: 'dense',
+      device: colCount === 3 ? 'columns-3' : 'columns',
+      nextPreferred,
+    });
+    const surface = slot.surface;
+    const p = palette(t, surface);
+    const page = c.addPage('article', A4, p.bg);
+    const top = drawHeaderAndStandfirst(page, surface, first);
+    const availH = A4.h - BOTTOM - top;
+    const cols = columns({ x: MARGIN, y: top, w: CONTENT.w, h: availH }, colCount, colGutter);
+
     if (!story) {
-      const capped = withDropCap(c, s, page, flowables, left);
-      capUsed = left.h - capped.frame.h;
-      left = capped.frame;
+      const flowables = articleFlowables(bodySection, s, qa, bodySize, bodyLeading, p.ink, p.accent, !hasStandfirst);
+      const capped = withDropCap(c, s, page, flowables, cols[0]!, surface);
+      capUsed = cols[0]!.h - capped.frame.h;
+      cols[0] = capped.frame;
       story = c.story(capped.flowables, colW);
     }
-    let banded = false;
-    // A short interview leaves the page half empty: give its lower part to a photo.
-    if (first && story.remainingHeight < (left.h + right.h) * 0.5) {
-      const band = Math.min(mm(110), left.h - story.remainingHeight / 2 - mm(70));
-      const photo = band > mm(60) ? spare() : undefined;
-      if (photo) {
-        c.image(page, photo, { x: -BLEED, y: A4.h - band, w: A4.w + 2 * BLEED, h: band + BLEED });
-        left = { ...left, h: left.h - band - mm(6) + BOTTOM };
-        right = { ...right, h: right.h - band - mm(6) + BOTTOM };
-        banded = true;
-      }
-    }
-    // An interview a little longer than one column: balanced columns, the pull quote across the page under them.
-    const quoteSpace = pullText ? mm(56) : 0;
-    const balanced = first && !banded && story.remainingHeight > left.h * 0.8 && story.remainingHeight <= 2 * left.h - quoteSpace - mm(24);
-    if (balanced) {
-      const colH = Math.min(right.h, (story.remainingHeight + capUsed) / 2 + mm(10));
-      c.flow(page, story, [{ ...left, h: colH - capUsed }, { ...right, h: colH }]);
-      if (pullText) {
-        const qy = top + colH + mm(8);
-        renderPullQuote(c, s, page, pullText, { x: MARGIN, y: qy, w: CONTENT.w * 0.85, h: A4.h - BOTTOM - qy }, {
-          surface,
-          rule: 'bar',
-          size: s.pull.size * 1.35,
-          minSize: 12,
-          maxLines: 4,
-        });
-      }
+
+    // Balance columns + anchor lower photo inset & big pull quote whenever the remaining story leaves ≥mm(62) below.
+    const totalNeeded = story.remainingHeight + (first ? capUsed : 0);
+    const lowerReserve = mm(64);
+    const balancedColH = Math.ceil(totalNeeded / colCount) + mm(3);
+    const canBalanceWithFooter = balancedColH <= availH - lowerReserve && (pageCount <= 4);
+
+    if (canBalanceWithFooter) {
+      const h = Math.max(mm(32), Math.min(availH - lowerReserve, balancedColH));
+      const balancedFrames = cols.map((col, idx) =>
+        first && idx === 0 ? { ...col, h: Math.max(mm(14), h - capUsed) } : { ...col, h },
+      );
+      c.flow(page, story, balancedFrames);
+      const zoneY = top + h + mm(5);
+      const zoneH = A4.h - BOTTOM - zoneY;
+      const quote = !quote1Used ? primaryQuote : !quote2Used ? secondaryQuote : undefined;
+      if (quote === primaryQuote) quote1Used = true;
+      else if (quote === secondaryQuote) quote2Used = true;
+      drawLowerFeature(page, surface, zoneY, zoneH, quote, true);
       folio(c, s, page, issue, undefined, { surface });
       first = false;
       continue;
     }
-    const frames = [left, right];
-    if (first && pullText) {
-      const quoteH = mm(52);
-      frames[1] = { ...right, h: right.h - quoteH - mm(4) };
-      const qy = right.y + right.h - quoteH;
-      renderPullQuote(c, s, page, pullText, { x: right.x, y: qy, w: right.w, h: quoteH }, {
-        surface,
-        rule: 'full',
-        size: s.pull.size * 1.2,
-        minSize: 14,
-        maxLines: 5,
-      });
+
+    // Full-page multi-column flow: place a large pull quote cleanly in the lower-right block on page 1 (and page 2 if 2nd quote exists).
+    const activeQuote = first && !quote1Used ? primaryQuote : !first && !quote2Used && pageCount === 2 ? secondaryQuote : undefined;
+    if (activeQuote) {
+      const quoteH = mm(56);
+      if (colCount === 3) {
+        // Span pull quote across columns 2 & 3 at the bottom right.
+        cols[1] = { ...cols[1]!, h: cols[1]!.h - quoteH - mm(5) };
+        cols[2] = { ...cols[2]!, h: cols[2]!.h - quoteH - mm(5) };
+        const qx = cols[1]!.x;
+        const qw = cols[2]!.x + cols[2]!.w - qx;
+        renderPullQuote(c, s, page, activeQuote, { x: qx, y: top + availH - quoteH, w: qw, h: quoteH }, {
+          surface,
+          rule: 'full',
+          size: s.pull.size * 1.3,
+          minSize: 15,
+          maxLines: 4,
+          author: issue.hero,
+        });
+      } else {
+        cols[1] = { ...cols[1]!, h: cols[1]!.h - quoteH - mm(5) };
+        renderPullQuote(c, s, page, activeQuote, { x: cols[1]!.x, y: top + availH - quoteH, w: cols[1]!.w, h: quoteH }, {
+          surface,
+          rule: 'full',
+          size: s.pull.size * 1.22,
+          minSize: 14,
+          maxLines: 5,
+          author: issue.hero,
+        });
+      }
+      if (activeQuote === primaryQuote) quote1Used = true;
+      else quote2Used = true;
     }
-    c.flow(page, story, frames);
+
+    c.flow(page, story, cols);
     folio(c, s, page, issue, undefined, { surface });
     first = false;
   }
@@ -1148,10 +1886,10 @@ function interviewPages(
  * A drop cap on the first paragraph when the style has them: the first lines are set beside
  * the letter, the rest of the paragraph continues at full width in the returned frame.
  */
-function withDropCap(c: Composer, s: Styles, page: Page, flowables: Flowable[], frame: Box): { flowables: Flowable[]; frame: Box } {
+function withDropCap(c: Composer, s: Styles, page: Page, flowables: Flowable[], frame: Box, surface: Surface = 'paper'): { flowables: Flowable[]; frame: Box } {
   const head = flowables[0];
   if (!s.t.dropCap || !head) return { flowables, frame };
-  const { rest, used } = dropCap(c, s, page, head.text, head.style, frame);
+  const { rest, used } = dropCap(c, s, page, head.text, head.style, frame, 3, surface);
   if (!used) return { flowables, frame };
   return {
     flowables: [{ ...head, text: rest }, ...flowables.slice(1)],
@@ -1159,30 +1897,56 @@ function withDropCap(c: Composer, s: Styles, page: Page, flowables: Flowable[], 
   };
 }
 
-/** Prose with a lede; "Question: answer" lines become Q&A only in drafts of the template generator. */
-function articleFlowables(section: { heading: string; body: string }, s: Styles, qa: boolean, scale = 1): Flowable[] {
+/** Prose (or Q&A for template drafts) flowables at a chosen print body size and surface colour. */
+function articleFlowables(
+  section: { heading: string; body: string },
+  s: Styles,
+  qa: boolean,
+  bodySize: number,
+  bodyLeading: number,
+  inkColor: string,
+  accentColor: string,
+  leadFirst = true,
+): Flowable[] {
   const items = paragraphs(section.body);
-  const body = { ...s.body, size: s.body.size * scale };
-  const question = { ...s.question, size: s.question.size * scale };
-  const lede = { ...s.lede, size: s.lede.size * scale };
+  const ratio = bodySize / s.body.size;
+  const body: TextStyle = { ...s.body, size: bodySize, leading: bodyLeading, color: inkColor, paragraphSpacing: Math.max(4, bodySize * 0.48) };
+  const question: TextStyle = { ...s.question, size: Math.max(9, bodySize * 0.98), color: accentColor };
+  const lede: TextStyle = { ...s.lede, size: s.lede.size * Math.min(1.15, Math.max(0.95, ratio)), color: inkColor };
   return items.flatMap((p, i): Flowable[] => {
     const pair = qa ? splitLabel(p) : null;
-    if (pair) return [{ text: pair.label, style: question, keepWithNext: true, spaceBefore: i === 0 ? 0 : 7 * scale }, { text: pair.value, style: body }];
-    if (i === 0) return [{ text: p, style: lede }];
+    if (pair) return [{ text: pair.label, style: question, keepWithNext: true, spaceBefore: i === 0 ? 0 : 7 * ratio }, { text: pair.value, style: body }];
+    if (leadFirst && i === 0) return [{ text: p, style: lede }];
     return [{ text: p, style: body }];
   });
 }
 
-function pullQuote(c: Composer, section: { body: string }): string | undefined {
+/** Up to 2 distinct verbatim pull quotes from the hero's own answers (with a body-sentence fallback only if none exist). */
+function pullQuotes(c: Composer, section: { body: string }): string[] {
   const m = c.materials;
-  const candidates = [m.text('interview', 'lesson'), m.text('favorites', 'phrase'), m.text('interview', 'dream'), m.text('interview', 'advice')];
-  const own = candidates.find((x) => x && x.length <= 160);
-  if (own) return own.replace(/^[«"]|[»"]$/g, '');
-  const sentence = paragraphs(section.body)
-    .map((p) => (fromAnswers(c.input) ? (splitLabel(p)?.value ?? p) : p))
-    .flatMap((p) => p.split(/(?<=[.!?])\s+/))
-    .find((x) => x.length >= 40 && x.length <= 140);
-  return sentence?.replace(/[.]$/, '');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (raw: string | undefined) => {
+    if (!raw) return;
+    const clean = raw.trim().replace(/^[«"]|[»"]$/g, '').replace(/[.]$/, '').trim();
+    if (clean.length < 10 || clean.length > 160) return;
+    const key = normalize(clean);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+  for (const raw of [m.text('interview', 'lesson'), m.text('favorites', 'phrase'), m.text('interview', 'advice'), m.text('interview', 'dream')]) {
+    push(raw);
+    if (out.length >= 2) return out;
+  }
+  if (out.length === 0) {
+    const sentence = paragraphs(section.body)
+      .map((p) => (fromAnswers(c.input) ? (splitLabel(p)?.value ?? p) : p))
+      .flatMap((p) => p.split(/(?<=[.!?])\s+/))
+      .find((x) => x.length >= 40 && x.length <= 140);
+    push(sentence);
+  }
+  return out;
 }
 
 function favorites(c: Composer): Array<{ label: string; value: string }> {

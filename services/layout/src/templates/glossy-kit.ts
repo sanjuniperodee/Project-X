@@ -257,8 +257,8 @@ export interface RubricHeaderOptions {
   deckMaxLines?: number;
   deckWidthRatio?: number;
   align?: 'left' | 'center' | 'right';
-  /** Draw a rule below the header: 'hairline' (full width), 'accent' (full width), or 'short' (accent tick). */
-  rule?: 'hairline' | 'accent' | 'short';
+  /** Draw a rule below the header: 'hairline' (full width), 'accent' (full width), 'strong' (full width ink), or 'short' (accent tick). */
+  rule?: 'hairline' | 'accent' | 'strong' | 'short';
   /** Optional editorial credit line set next to a 'short' rule (e.g. interview). */
   credit?: string;
   /** Continuation page header: smaller headline, lighter rhythm. */
@@ -434,11 +434,21 @@ export function pullQuote(c: Composer, s: Styles, page: Page, text: string, box:
  * article's story at full width) and the height taken from the top of `frame`. Text that does
  * not start with a letter, or is too short, gets no cap (rest = text, used = 0).
  */
-export function dropCap(c: Composer, s: Styles, page: Page, text: string, style: TextStyle, frame: Box, lines = 3): { rest: string; used: number } {
+export function dropCap(
+  c: Composer,
+  s: Styles,
+  page: Page,
+  text: string,
+  style: TextStyle,
+  frame: Box,
+  lines = 3,
+  surface: Surface = 'paper',
+): { rest: string; used: number } {
   const first = text.trimStart();
   const letter = first.charAt(0);
   if (!/\p{L}/u.test(letter) || first.length < 120) return { rest: text, used: 0 };
   const t = s.t;
+  const p = palette(t, surface);
   const lineH = style.size * style.leading;
   // The cap spans the lines from the top of the first to the baseline of the last.
   const capSize = (lineH * (lines - 1) + style.size * 0.72) / 0.7;
@@ -451,7 +461,8 @@ export function dropCap(c: Composer, s: Styles, page: Page, text: string, style:
   while (count < words.length && typeset(c.metrics, words.slice(0, count + 1).join(' '), style, narrow).length <= lines) count++;
   if (count === 0 || count === words.length) return { rest: text, used: 0 };
   const head = words.slice(0, count).join(' ');
-  c.fit(page, letter.toLocaleUpperCase('ru-RU'), { font: capFont, size: capSize, leading: 0.82, color: t.kickerColor === 'ink' ? t.ink : t.accent }, { x: frame.x - mm(0.6), y: frame.y - capSize * 0.06, w: capW + mm(2), h: capSize }, { minSize: capSize * 0.8, maxLines: 1 });
+  const capColor = surface === 'dark' || surface === 'accent' ? p.accent : t.kickerColor === 'ink' ? p.ink : p.accent;
+  c.fit(page, letter.toLocaleUpperCase('ru-RU'), { font: capFont, size: capSize, leading: 0.82, color: capColor }, { x: frame.x - mm(0.6), y: frame.y - capSize * 0.06, w: capW + mm(2), h: capSize }, { minSize: capSize * 0.8, maxLines: 1 });
   // A word glued to the cap ("М" + "ы") starts right after it, without a space.
   c.text(page, [{ text: head, style }], { x: frame.x + capW, y: frame.y, w: narrow, h: lineH * lines + 1 });
   return { rest: words.slice(count).join(' '), used: lineH * lines };

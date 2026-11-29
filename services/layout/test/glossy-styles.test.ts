@@ -203,13 +203,17 @@ describe('Cover Me scrapbook details', () => {
   };
   const words = (elements: ReturnType<typeof flat>) => elements.flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : [])).join(' ');
 
-  it.each(GLOSSY_STYLES)('pastes the hero in as a tilted print in the editor’s letter (%s)', (style) => {
+  it.each(GLOSSY_STYLES)('sets the editor’s letter with an editorial portrait, script signature and masthead (%s)', (style) => {
     const letter = flat(build(withStyle(style)), 'letter');
-    const tilted = letter.filter((e) => e.type === 'group' && e.rotate !== 0 && e.elements.some((x) => x.type === 'image'));
-    expect(tilted).toHaveLength(1);
-    // The caption by hand and the script signature.
-    expect(letter.some((e) => e.type === 'text' && e.lines[0]!.style.font === themeFor(style).fonts.hand)).toBe(true);
-    expect(words(letter).toLowerCase()).toContain('редакция cover me');
+    // Clean straight portrait (no tilted polaroid) alongside the letter text.
+    const tiltedPhotos = letter.filter((e) => e.type === 'group' && e.rotate !== 0 && e.elements.some((x) => x.type === 'image'));
+    expect(tiltedPhotos).toHaveLength(0);
+    expect(letter.some((e) => e.type === 'image')).toBe(true);
+    // Editorial script signature and proper masthead colophon.
+    const text = words(letter).toLowerCase();
+    expect(text).toContain('редакция cover me');
+    expect(text).toContain('над номером работали');
+    expect(text).toContain('о выпуске');
   });
 
   it('sets «Тогда» and «Сейчас» as captions of two prints turned towards each other', () => {
@@ -462,5 +466,100 @@ describe('Cover Me pages of one idea and restraint', () => {
     const mainSize = lineSize('кофейни') || lineSize('секрет');
     const secondSize = lineSize('правила');
     expect(mainSize).toBeGreaterThan(secondSize * 1.3);
+  });
+});
+
+describe('Cover Me front pages (Stage 2 variants)', () => {
+  type El = ReturnType<typeof build>['pages'][number]['elements'][number];
+  const deep = (list: El[]): El[] => list.flatMap((e) => (e.type === 'group' ? [e, ...deep(e.elements)] : [e]));
+  const pageText = (page: ReturnType<typeof build>['pages'][number]) =>
+    deep(page.elements)
+      .flatMap((e) => (e.type === 'text' ? e.lines.map((l) => l.pieces.map((x) => x.text).join(' ')) : []))
+      .join(' ');
+
+  it('switches contents between split portrait (≤10 entries), 2-column showcase (>10 entries), and typographic index (no photo)', () => {
+    // 24p standard fixture has ≤10 entries with portrait photo → split portrait (photo spans full page height).
+    const compact = build(withStyle('vogue'));
+    const compactContents = compact.pages.find((p) => p.kind === 'contents')!;
+    const compactImg = deep(compactContents.elements).find((e) => e.type === 'image');
+    expect(compactImg?.type === 'image' && compactImg.box.h).toBeGreaterThan(mm(250));
+
+    // 36p full issue has >10 entries → top editorial photo band + 2-column directory covering every rubric.
+    const rich = build(f.glossyFullSource());
+    const richContents = rich.pages.find((p) => p.kind === 'contents')!;
+    const richImg = deep(richContents.elements).find((e) => e.type === 'image');
+    expect(richImg?.type === 'image' && richImg.box.h).toBeLessThan(mm(140));
+    expect(pageText(richContents)).toContain('Письмо герою');
+
+    // No photos → pure typographic index with large graphic numeral.
+    const base = withStyle('noir');
+    const noPhoto: LayoutSource = { ...base, answers: { ...base.answers, photos: { cover: [], gallery: [] } } };
+    const typo = build(noPhoto);
+    const typoContents = typo.pages.find((p) => p.kind === 'contents')!;
+    expect(deep(typoContents.elements).some((e) => e.type === 'image')).toBe(false);
+    expect(pageText(typoContents)).toContain('30');
+  });
+
+  it('sets short editor’s letters beside a big portrait and long letters in two balanced columns without clipping', () => {
+    const longLead = Array(4)
+      .fill(
+        'Этот номер мы собирали три недели втайне от Айгерим: сверяли даты, перебирали старые фотографии, спорили с братом о том, кто кого учил кататься на велосипеде, и бережно записывали каждую историю друзей.',
+      )
+      .join('\n\n') + '\n\nФинальная фраза письма без обрезки.';
+    const doc = build(withStyle('tender'), { ...f.glossyDraft, lead: longLead });
+    const letter = doc.pages.find((p) => p.kind === 'letter')!;
+    const text = pageText(letter);
+    expect(text).toContain('Финальная фраза письма без обрезки.');
+    expect(text.toLowerCase()).toContain('над номером работали');
+    // Two columns: body text elements start at two distinct x positions (left and right column).
+    const bodyXs = new Set(
+      deep(letter.elements)
+        .filter((e) => e.type === 'text' && e.lines.length >= 2 && e.lines[0]!.style.size >= 8 && e.lines[0]!.style.size <= 13)
+        .map((e) => Math.round((e as { x: number }).x)),
+    );
+    expect(bodyXs.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('adapts dossier layout by photo orientation and field count', () => {
+    // Rich portrait dossier: top-left portrait + full-width bottom grid (folio sits on background, not overlapping full-height photo).
+    const fullDoc = build(withStyle('vogue'));
+    const fullDossier = fullDoc.pages.find((p) => p.kind === 'dossier')!;
+    const fullImg = deep(fullDossier.elements).find((e) => e.type === 'image');
+    expect(fullImg?.type === 'image' && fullImg.box.h).toBeLessThan(mm(170));
+    expect(pageText(fullDossier)).toContain('Объехать Казахстан на автодоме');
+
+    // Landscape dossier photo → full-bleed horizontal photo banner above the data grid.
+    const landPhotos: PhotoLibrary = { get: (ref) => ({ key: `${ref.id}.jpg`, width: 1600, height: 900 }) };
+    const landDoc = glossyTemplate.build({ product: f.products.glossy, source: withStyle('tabloid'), draft: f.glossyDraft, photos: landPhotos }, fonts);
+    const landDossier = landDoc.pages.find((p) => p.kind === 'dossier')!;
+    const landImg = deep(landDossier.elements).find((e) => e.type === 'image');
+    expect(landImg?.type === 'image' && landImg.box.w).toBeGreaterThan(mm(200));
+  });
+
+  it('adapts interview density by text length and uses verbatim hero pull quotes', () => {
+    // Short interview (<850 chars): single wide reading column + verbatim pull quote.
+    const shortDraft: Draft = {
+      ...f.glossyDraft,
+      sections: [{ heading: 'Большое интервью', body: 'Короткий лид.\n\nОткрыла кофейню в 25 лет и собрала команду из восьми человек.' }],
+    };
+    const shortDoc = build(withStyle('vogue'), shortDraft);
+    expect(shortDoc.pages).toHaveLength(24);
+    const shortArticle = shortDoc.pages.filter((p) => p.kind === 'article');
+    expect(shortArticle.map(pageText).join(' ')).toContain('Если страшно — значит, надо делать');
+
+    // Long interview (>2600 chars): 3-column layout + continuation page with second verbatim quote.
+    const para =
+      'В пятницу её уволили из банка, а в понедельник она уже искала помещение под кофейню. Сейчас у неё своя команда из восьми человек, утренняя очередь за флэт уайтом и правило никогда не опаздывать на плов.';
+    const longDraft: Draft = {
+      ...f.glossyDraft,
+      sections: [{ heading: 'Большое интервью', body: Array(16).fill(para).join('\n\n') }],
+    };
+    const longDoc = build(f.glossyFullSource(), longDraft);
+    expect(longDoc.pages).toHaveLength(36);
+    const longArticles = longDoc.pages.filter((p) => p.kind === 'article');
+    expect(longArticles.length).toBeGreaterThanOrEqual(3); // opener + ≥2 text pages
+    const allArticleText = longArticles.map(pageText).join(' ');
+    expect(allArticleText).toContain('Если страшно — значит, надо делать');
+    expect(allArticleText).toContain('Ну давайте уже!');
   });
 });
